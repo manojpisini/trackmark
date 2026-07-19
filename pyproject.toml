@@ -1,0 +1,82 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "trackmark"
+dynamic = ["version"]
+description = "Plan-driven progress tracking, evidence and handoff for AI coding agents and developers."
+readme = "README.md"
+license = "MIT"                                   # set to your actual license
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+requires-python = ">=3.11"
+authors = [{ name = "Manoj Pisini", email = "manojpisini.dev@gmail.com" }]
+keywords = ["ai-agents", "planning", "progress-tracking", "mcp", "developer-tools"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Build Tools",
+  "Typing :: Typed",
+]
+dependencies = []                                 # the core CLI stays standard-library only
+
+[project.optional-dependencies]
+server   = ["starlette>=0.40", "uvicorn[standard]>=0.30"]
+terminal = ["pywinpty>=2.0; sys_platform == 'win32'"]   # POSIX uses the stdlib pty module
+all      = ["trackmark[server,terminal]"]
+
+[dependency-groups]                               # PEP 735: `uv sync` installs `dev` by default
+dev = [
+  "pytest>=8", "pytest-cov>=5", "hypothesis>=6", "httpx>=0.27",
+  "ruff>=0.6", "mypy>=1.11", "playwright>=1.47", "build>=1.2", "twine>=5",
+  "trackmark[all]",
+]
+
+[project.scripts]
+trackmark = "trackmark.cli:main"
+tm        = "trackmark.cli:main"
+
+[project.urls]
+Homepage      = "https://github.com/manojpisini/trackmark"
+Documentation = "https://github.com/manojpisini/trackmark/wiki"
+Issues        = "https://github.com/manojpisini/trackmark/issues"
+Changelog     = "https://github.com/manojpisini/trackmark/blob/main/CHANGELOG.md"
+
+[tool.hatch.version]
+path = "src/trackmark/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trackmark"]                      # web/, templates/ and vendor/ ship as package data
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src/trackmark", "tests", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md",
+                "CHANGELOG.md", "pyproject.toml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["e2e: browser tests (need Playwright)", "windows: needs a Windows PTY"]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["src/trackmark/web/vendor"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "ASYNC", "SIM", "PL"]
+ignore = ["PLR2004"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S603", "S607", "PLR2004"]
+
+[tool.mypy]
+strict = true
+python_version = "3.11"
+exclude = ["src/trackmark/web/vendor"]
