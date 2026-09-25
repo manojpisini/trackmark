@@ -1,0 +1,7 @@
+{
+  "$comment": "Add what static analysis cannot see; then run `map --force`. edges: [from, to, why] between existing file ids. notes: {path: text} shown on the map. ignore: glob list of files to drop. external: [{id, label, kind, links: [files that talk to it]}].",
+  "edges": [],
+  "notes": {},
+  "ignore": [],
+  "external": []
+}
