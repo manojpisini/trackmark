@@ -1,0 +1,17 @@
+{
+  "name": "trackmark-web",
+  "version": "0.7.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build src/dashboard/main.tsx --outfile ../src/trackmark/web/assets/dashboard.js --bundle --minify && bun build src/onboard/main.tsx --outfile ../src/trackmark/web/assets/onboard.js --bundle --minify && bun -e \"const fs=require('fs');fs.copyFileSync('src/styles/dashboard.css','../src/trackmark/web/assets/dashboard.css');fs.copyFileSync('src/styles/onboard.css','../src/trackmark/web/assets/onboard.css');\""
+  },
+  "dependencies": {
+    "@preact/signals": "^2.12.0",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^7.0.2"
+  }
+}
