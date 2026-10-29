@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>TrackMark</title>
+<meta name="tm-token" content="__TOKEN__">
+<link rel="stylesheet" href="/vendor/xterm.css">
+<link rel="stylesheet" href="/assets/dashboard.css">
+<script src="/vendor/chart.umd.js"></script>
+<script src="/vendor/cytoscape.min.js"></script>
+<script src="/vendor/d3.min.js"></script>
+<script src="/vendor/xterm.js"></script>
+<script src="/vendor/addon-fit.js"></script>
+</head><body>
+<div id="app" data-hold></div>
+<div id="term" data-hold style="display:none"><div id="tabs-t"></div><div id="term-wrap"><div id="term-in"></div></div></div>
+<div id="pal" data-hold hidden role="dialog" aria-modal="true" aria-label="Command palette"><input id="pali" placeholder="Go to a tab · run a command · open a task…" aria-label="Command palette"><div id="pall" role="listbox"></div></div>
+<div id="dp-modal" data-hold hidden role="dialog" aria-modal="true" aria-label="Select deadline date">
+  <div id="dp-box">
+    <div class="dp-head">
+      <div>
+        <b id="dp-title">Set Deadline</b>
+        <div class="m" id="dp-sub" style="font-size:11px"></div>
+      </div>
+      <button class="dp-close" id="dp-close" aria-label="Close date picker">✕</button>
+    </div>
+    <div class="dp-body">
+      <div id="dp-cal"></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px">
+        <span class="m" style="font-size:11px">Date (YYYY-MM-DD):</span>
+        <input type="text" id="dp-input" pattern="\d{4}-\d{2}-\d{2}" placeholder="YYYY-MM-DD" style="font-size:11.5px;padding:3px 7px;font-family:var(--mono)" readonly>
+      </div>
+      <div class="dp-presets">
+        <button type="button" data-dp-p="0">Today</button>
+        <button type="button" data-dp-p="3">+3d</button>
+        <button type="button" data-dp-p="7">+1w</button>
+        <button type="button" data-dp-p="14">+2w</button>
+        <button type="button" data-dp-p="30">+1m</button>
+      </div>
+    </div>
+    <div class="dp-foot">
+      <button class="gh2" id="dp-cancel">Cancel</button>
+      <button class="pri" id="dp-save">Save Deadline</button>
+    </div>
+  </div>
+</div>
+<div id="form-modal" data-hold hidden role="dialog" aria-modal="true" aria-label="Action dialog">
+  <div id="form-box">
+    <div class="form-head">
+      <div>
+        <b id="form-title">Action Dialog</b>
+        <div class="m" id="form-sub" style="font-size:11px"></div>
+      </div>
+      <button type="button" class="form-close" id="form-close" aria-label="Close dialog">✕</button>
+    </div>
+    <form id="form-inner" onsubmit="return false">
+      <div id="form-body" class="form-body"></div>
+      <div class="form-foot">
+        <button type="button" class="gh2" id="form-cancel">Cancel</button>
+        <button type="submit" class="pri" id="form-submit">Confirm</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div id="delete-proj-modal" data-hold hidden role="dialog" aria-modal="true" aria-label="Delete Project Dashboard">
+  <div id="delete-proj-box">
+    <div class="form-head" style="border-bottom:1px solid color-mix(in srgb,var(--b) 30%,var(--l))">
+      <div style="display:flex;align-items:center;gap:8px">
+        <svg class="ic" viewBox="0 0 24 24" style="color:var(--b);stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;margin:0"><path d="m21.73 18-8-14a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></svg>
+        <b id="del-modal-title" style="color:var(--b)">Delete Project Dashboard</b>
+      </div>
+      <button type="button" class="form-close" id="del-proj-close" aria-label="Close dialog">✕</button>
+    </div>
+    <div class="form-body" style="padding:14px 16px;gap:10px">
+      <p style="margin:0;font-size:12px;line-height:1.55">This action <b>cannot</b> be undone. This will permanently delete the <code>.tm/</code> directory for <b id="del-proj-disp"></b> and remove it from the Projects Hub.</p>
+      <p class="m" style="margin:0;font-size:11.5px">Your source files, repository, and git commits will not be touched.</p>
+      <div style="background:color-mix(in srgb,var(--b) 8%,var(--bg));border:1px solid color-mix(in srgb,var(--b) 25%,transparent);border-radius:8px;padding:9px 12px;font-size:12px">
+        To confirm, please type <b style="user-select:all;color:var(--t)"><code id="del-proj-slug" style="color:var(--b);background:var(--p);padding:2px 6px"></code></b> below:
+      </div>
+      <input type="text" id="del-proj-input" placeholder="Type exact project name slug" autocomplete="off" spellcheck="false" style="width:100%;font-size:12.5px;padding:8px 10px;font-family:var(--mono)">
+    </div>
+    <div class="form-foot" style="border-top:1px solid color-mix(in srgb,var(--b) 20%,var(--l))">
+      <button type="button" class="gh2" id="del-proj-cancel">Cancel</button>
+      <button type="button" class="pri" id="del-proj-confirm" style="background:var(--b);border-color:var(--b);color:#fff;opacity:.38;cursor:not-allowed" disabled>I understand the consequences, delete this dashboard</button>
+    </div>
+  </div>
+</div>
+<div id="toast" data-hold role="status" aria-live="polite"></div>
+
+<div id="tm-preact-root"></div>
+<script type="module" src="/assets/dashboard.js"></script>
+</body></html>
