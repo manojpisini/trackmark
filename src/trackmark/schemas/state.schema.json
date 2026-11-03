@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trackmark.dev/schemas/state.schema.json",
+  "title": "TrackMarkState",
+  "type": "object",
+  "required": ["name", "updated", "phases", "log", "config", "forecast"],
+  "properties": {
+    "api_version": { "type": "string" },
+    "name": { "type": "string" },
+    "updated": { "type": "string" },
+    "phases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "tasks"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "exit": { "type": "string" },
+          "est": { "type": "string" },
+          "src": { "type": "string" },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "s", "t"],
+              "properties": {
+                "id": { "type": "string" },
+                "s": { "type": "string", "enum": ["open", "wip", "done", "blocked"] },
+                "t": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "log": { "type": "array" },
+    "forecast": {
+      "type": "object",
+      "required": ["p50", "p80", "p95", "left", "basis"],
+      "properties": {
+        "p50": { "type": "string" },
+        "p80": { "type": "string" },
+        "p95": { "type": "string" },
+        "left": { "type": "integer" },
+        "calibration": { "type": "string" },
+        "basis": { "type": "string" }
+      }
+    },
+    "config": { "type": "object" }
+  }
+}
