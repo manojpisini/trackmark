@@ -1,0 +1,223 @@
+"""Tests for v1.0 features: Bun+Preact CSP, merge driver, archive, log rotation, calibration, map cache, schemas, and Hypothesis fuzzing."""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+from hypothesis import given, settings, strategies as st
+from starlette.testclient import TestClient
+
+from trackmark import cli as tm
+from trackmark.core import mapgen
+from trackmark.core.mergedriver import merge_plan_text, merge_tickets_text
+from trackmark.server import server
+from trackmark.server.guard import LocalGuard, new_tokens
+
+
+def run(cwd, *a, env=None):
+    return subprocess.run(
+        [sys.executable, "-m", "trackmark", *a],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "TM_TRUST": "1", "TM_HEADLESS": "1", **(env or {})},
+    )
+
+
+def test_bun_preact_bundles_have_no_inline_scripts_and_strict_csp(tmp_path):
+    web = Path(__file__).resolve().parents[1] / "src" / "trackmark" / "web"
+    assert (web / "assets" / "dashboard.js").exists()
+    assert (web / "assets" / "onboard.js").exists()
+    for html_name in ("dashboard.html", "onboard.html"):
+        html = (web / html_name).read_text("utf-8")
+        # Every <script> tag must have a src= attribute (zero inline scripts)
+        for m in re.finditer(r"<script([^>]*)>(.*?)</script>", html, re.S):
+            assert "src=" in m.group(1) and not m.group(2).strip(), f"Inline script found in {html_name}"
+
+    tm.install_project(tmp_path)
+    server.setup(tmp_path, {**tm.DEF, "name": "csp"}, 0.7)
+    toks = new_tokens(terminal=False)
+    app = LocalGuard(server.app, port=8765, tokens=toks, terminal_prefix="/ws/term")
+    c = TestClient(app, base_url="http://127.0.0.1:8765", headers={"Host": "127.0.0.1:8765"})
+    r = c.get("/healthz")
+    csp = r.headers.get("content-security-policy", "")
+    assert "script-src 'self'" in csp and "'unsafe-eval'" not in csp
+    assert c.get("/assets/dashboard.js", headers={"Authorization": f"Bearer {toks['view']}"}).status_code == 200
+
+
+def test_merge_driver_merges_plan_and_tickets_by_id(tmp_path):
+    r = run(tmp_path, "init", ".")
+    assert r.returncode == 0
+    plan_p = tmp_path / ".tm" / "PLAN.md"
+    base = plan_p.read_text("utf-8")
+
+    # Branch A finishes P0.01 and adds P0.05; Branch B finishes P0.02 and adds P0.06
+    ours = base.replace("- [ ] **P0.01**", "- [x] **P0.01**") + "\n"
+    ours = ours.replace("<!-- LOG:BEGIN -->", "- [ ] **P0.05** task A\n\n<!-- LOG:BEGIN -->")
+    theirs = base.replace("- [ ] **P0.02**", "- [x] **P0.02**") + "\n"
+    theirs = theirs.replace("<!-- LOG:BEGIN -->", "- [ ] **P0.06** task B\n\n<!-- LOG:BEGIN -->")
+
+    merged = merge_plan_text(base, ours, theirs)
+    assert "- [x] **P0.01**" in merged and "- [x] **P0.02**" in merged
+    assert "**P0.05** task A" in merged and "**P0.06** task B" in merged
+
+    # Ticket merge
+    t_base = (tmp_path / ".tm" / "TICKETS.md").read_text("utf-8")
+    t_a = t_base.replace("<!-- TICKETS:END -->", "| T-0001 | P1 | open | Bug A | 24h | 2026-12-13 10:00 | 2026-12-14 10:00 |  | a |  |  |\n<!-- TICKETS:END -->")
+    t_b = t_base.replace("<!-- TICKETS:END -->", "| T-0002 | P2 | resolved | Bug B | 72h | 2026-12-13 10:00 | 2026-12-16 10:00 | 2026-12-13 12:00 | b |  | ok |\n<!-- TICKETS:END -->")
+    t_merged = merge_tickets_text(t_base, t_a, t_b)
+    assert "T-0001" in t_merged and "T-0002" in t_merged
+
+
+def test_archive_log_rotation_budget_calibration_and_schemas(tmp_path):
+    assert run(tmp_path, "init", ".").returncode == 0
+    # Calibration starts as insufficient data (<3 finished)
+    st0 = tm.state(tmp_path, {**tm.DEF, "name": "cal"})
+    assert "insufficient data" in st0["forecast"]["calibration"]
+
+    # Complete all P0 tasks
+    for tid in ("P0.01", "P0.02", "P0.03", "P0.04"):
+        assert run(tmp_path, "set", tid, "x", "--agent", "a", "--note", f"done {tid}").returncode == 0
+
+    # Add P1 so plan stays non-empty, then archive P0
+    assert run(tmp_path, "phase", "P1", "Next", "--exit", "green").returncode == 0
+    assert run(tmp_path, "add", "P1", "Build feature").returncode == 0
+    arch = run(tmp_path, "archive", "--phase", "P0")
+    assert arch.returncode == 0 and "archived 1 phase" in arch.stdout
+    assert (tmp_path / ".tm" / "archive" / "PLAN.archive.md").exists()
+    assert "### P0 " not in (tmp_path / ".tm" / "PLAN.md").read_text("utf-8")
+
+    # Log rotation with --keep 2
+    rot = run(tmp_path, "log-rotate", "--keep", "2")
+    assert rot.returncode == 0 and "rotated" in rot.stdout
+
+    # Context --budget
+    ctx = run(tmp_path, "context", "--budget")
+    assert ctx.returncode == 0 and "budget: ~" in ctx.stdout and "tokens" in ctx.stdout
+
+    # Schemas & pre-push hook
+    s_sch = json.loads(run(tmp_path, "export", "--schema", "state").stdout)
+    m_sch = json.loads(run(tmp_path, "export", "--schema", "mcp").stdout)
+    assert s_sch["title"] == "TrackMarkState" and m_sch["title"] == "TrackMarkMCPTools"
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    assert tm.hook_install(tmp_path) is True
+    assert (tmp_path / ".git" / "hooks" / "pre-push").exists()
+    assert tm.hook_install(tmp_path, remove=True) is True
+    assert not (tmp_path / ".git" / "hooks" / "pre-push").exists()
+
+
+def test_map_confidence_and_cache(tmp_path):
+    assert run(tmp_path, "init", ".").returncode == 0
+    (tmp_path / "app.py").write_text("import os\n", "utf-8")
+    (tmp_path / "main.go").write_text("package main\n", "utf-8")
+    m = mapgen.build(tmp_path)
+    by_id = {n["id"]: n for n in m["nodes"]}
+    assert by_id["app.py"]["confidence"] == "exact AST"
+    assert by_id["main.go"]["confidence"] == "heuristic"
+    assert (tmp_path / ".tm" / "map.cache.json").exists()
+
+
+@given(st.text(alphabet=st.characters(blacklist_categories=("Cs", "Cc")), min_size=1, max_size=60))
+@settings(max_examples=40)
+def test_fuzz_plan_grammar_never_crashes(txt):
+    sample = f"### P1 · Title\n> **Exit:** done\n- [ ] **P1.01** {txt}\n<!-- LOG:BEGIN -->\n<!-- LOG:END -->\n"
+    ph, log = tm.parse(sample)
+    assert isinstance(ph, list) and isinstance(log, list)
+    assert len(ph) == 1
+
+
+def test_stale_lock_and_concurrent_writers_stress(tmp_path):
+    assert run(tmp_path, "init", ".").returncode == 0
+    lock_f = tmp_path / ".tm" / "lock"
+    lock_f.write_text("999999", "utf-8")
+    old = time.time() - 60
+    os.utime(lock_f, (old, old))  # simulate crashed holder >30s ago
+    with tm.lock(tmp_path):
+        assert lock_f.exists()
+    assert not lock_f.exists()
+
+    def worker(i: int):
+        return run(tmp_path, "add", "P0", f"concurrent task {i}")
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        results = list(ex.map(worker, range(8)))
+    assert all(r.returncode == 0 for r in results)
+
+
+def test_onboarding_cli_routing_global_and_project_scoped(tmp_path, monkeypatch):
+    calls = []
+    from trackmark.server import onboard
+    monkeypatch.setattr(onboard, "serve", lambda port, open_=True, initial_path="": calls.append((port, open_, initial_path)))
+    monkeypatch.chdir(tmp_path)
+
+    # Global onboard
+    tm.main(["-o"])
+    assert calls[-1] == (8760, True, "")
+
+    # Project-scoped onboard variants
+    for argv in (["-o", "."], ["init", "o"], ["init", "-o"], ["init", "--ui"]):
+        tm.main(argv)
+        assert calls[-1][0] == 8760 and calls[-1][1] is True and Path(calls[-1][2]).resolve() == tmp_path.resolve()
+
+    # Interactive tty `tm init` also opens project-scoped onboard
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.delenv("TM_HEADLESS", raising=False)
+    tm.main(["init"])
+    assert Path(calls[-1][2]).resolve() == tmp_path.resolve()
+
+    # Headless `tm init --headless` scaffolds without opening UI
+    prev_len = len(calls)
+    tm.main(["init", "--headless"])
+    assert len(calls) == prev_len and (tmp_path / ".tm" / "PLAN.md").exists()
+
+
+def test_trailofbits_enrichment_deadline_est_and_triage_tickets(tmp_path):
+    from trackmark.core import detect
+    (tmp_path / "a.py").write_text("import b\n", "utf-8")
+    (tmp_path / "b.py").write_text("x = 1\n", "utf-8")
+    d = detect.detect(tmp_path)
+    assert "deadline_est" in d and re.match(r"\d{4}-\d{2}-\d{2}", d["deadline_est"]["target_date"])
+
+    # Install with user-specified target_date
+    tm.install_project(tmp_path, target_date="2027-01-15")
+    assert "2027-01-15" in (tmp_path / ".tm" / "PLAN.md").read_text("utf-8")
+
+    # Trail of Bits optional enrichment
+    (tmp_path / ".tm" / "trailofbits.json").write_text(json.dumps({"edges": [["b.py", "a.py"]]}), "utf-8")
+    m = mapgen.build(tmp_path)
+    assert m["meta"]["trailofbits"] is True
+    assert any(e[0] == "b.py" and e[1] == "a.py" and e[2] == "trailofbits" for e in m["edges"])
+
+    # Triage ticket with security category
+    r = run(tmp_path, "ticket", "add", "Fix SSRF in fetcher", "--priority", "P0", "--category", "security")
+    assert r.returncode == 0
+    tks = tm.get_tickets(tmp_path)
+    assert tks[0]["category"] == "security" and tks[0]["priority"] == "P0"
+
+
+def test_server_common_cache_headers_and_bounded_sse_queue(tmp_path):
+    import asyncio
+    from trackmark.server.common import bounded_enqueue
+
+    q = asyncio.Queue(maxsize=2)
+    bounded_enqueue(q, "m1")
+    bounded_enqueue(q, "m2")
+    bounded_enqueue(q, "m3")
+    assert q.get_nowait() == "m2" and q.get_nowait() == "m3"
+
+    tm.install_project(tmp_path)
+    server.setup(tmp_path, {**tm.DEF, "name": "cache"}, 0.7)
+    toks = new_tokens(terminal=False)
+    app = LocalGuard(server.app, port=8765, tokens=toks, terminal_prefix="/ws/term")
+    c = TestClient(app, base_url="http://127.0.0.1:8765", headers={"Host": "127.0.0.1:8765", "Authorization": f"Bearer {toks['view']}"})
+    r_asset = c.get("/assets/dashboard.js")
+    r_vendor = c.get("/vendor/xterm.css")
+    assert r_asset.status_code == 200 and r_asset.headers.get("cache-control") == "no-cache"
+    assert r_vendor.status_code == 200 and "max-age=86400" in r_vendor.headers.get("cache-control", "")
