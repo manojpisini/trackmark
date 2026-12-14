@@ -5,14 +5,20 @@
 TrackMark's core CLI is **standard-library only** (Python `>= 3.11`). Web dashboard and Windows terminal support are optional extras:
 
 ```bash
+# Full installation as a global CLI tool (dashboard server + Windows PTY terminal)
+uv tool install "trackmark[all]"
+
 # Core CLI only (stdlib)
-pip install trackmark
+uv tool install trackmark
 
-# Full installation (dashboard server + Windows PTY terminal)
-pip install "trackmark[all]"
+# Run directly without installing
+uvx trackmark --help
 
-# Or from source with uv
-uv pip install -e ".[all]"
+# Add as a dependency in an existing uv project
+uv add trackmark
+
+# Or from a local source checkout
+uv sync --extra all
 ```
 
 ## Launching TrackMark

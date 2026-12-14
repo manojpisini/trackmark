@@ -49,6 +49,21 @@ Most AI coding assistants struggle with long-running autonomy: context windows g
 
 TrackMark is powered by Python and [uv](https://docs.astral.sh/uv/) for lightning-fast virtual environment management with zero setup friction.
 
+### 0. Install with `uv`
+```bash
+# Install globally as a CLI tool (exposes `trackmark` and `tm` on PATH)
+uv tool install "trackmark[all]"
+
+# Or core CLI only (stdlib)
+uv tool install trackmark
+
+# Or run once without installing
+uvx trackmark --help
+
+# Or add to a Python project
+uv add trackmark
+```
+
 ### 1. Interactive Web Onboarding (Recommended)
 From your TrackMark repository:
 ```bash
@@ -138,7 +153,7 @@ Located in `.tm/docs/`, these templates allow any autonomous agent or human deve
 
 ## CLI Reference
 
-`TM` = `uv run .tm/tool/trackmark.py` (installed via `pip install trackmark` or `uv sync`):
+`TM` = `uv run .tm/tool/trackmark.py` (installed via `uv tool install trackmark`, `uv add trackmark`, or `uv sync`):
 
 | Need | Command |
 |---|---|

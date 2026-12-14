@@ -14,7 +14,7 @@ Run `tm doctor` inside your project first. Every `✗` prints a concrete `fix:` 
 | `NOT marked done: verdict is no-tests / unverified` | Test command exited 0 without running any tests or without parseable test counts. Add real tests or set `evidence.require_counts = false` in `.tm/config.json`. |
 | `covered files changed after the run` | A file recorded in `--files` changed after the test run. Re-run `tm set ID x --run` to refresh the receipt. |
 | Terminal tab says `Terminal is off` | Interactive shells are off by default for security. Start with `tm serve --terminal`, or enable read-only activity mode in **Settings → Dashboard**. |
-| `pywinpty missing` on Windows | Install the terminal extra: `pip install "trackmark[all]"` or run via `uv`. |
+| `pywinpty missing` on Windows | Install the terminal extra: `uv tool install "trackmark[all]"` (or `uv sync --extra all` from source). |
 
 ## Reporting Bugs & Security Issues
 
