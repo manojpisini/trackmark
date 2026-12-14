@@ -43,7 +43,7 @@ _HC = {}
 
 def history(root, cfg, limit=80):
     """Progress over time, rebuilt from the plan file's own git history (no extra storage)."""
-    out = git(root, "log", f"-n{limit}", "--format=%H|%aI|%an|%s", "--", cfg["plan"]) or ""; pts = []
+    out = git(root, "log", "--topo-order", f"-n{limit}", "--format=%H|%aI|%an|%s", "--", cfg["plan"]) or ""; pts = []
     for l in reversed(out.splitlines()):
         h, d, a, sub = l.split("|", 3); k = (str(root), h)
         if k not in _HC:

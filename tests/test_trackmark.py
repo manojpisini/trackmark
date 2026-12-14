@@ -273,8 +273,10 @@ def test_git_depth_tags_churn_graph_and_history(tmp_path):
     cfg = {**tm.DEF}; g = tm.gitinfo(tmp_path, cfg, set())
     assert g["tags"][0]["n"] == "v0.1.0" and g["tags"][0]["since"] >= 2 and g["unreleased"]["tag"] == "v0.1.0" and any(r[0] == "a.txt" for r in g["churn"]) and not any(r[0].startswith(".tm/") for r in g["churn"]) and len(g["branches"]) == 2
     top = g["graph"][0]; assert len(top["p"]) == 2 and any("feature/x" in r for x in g["graph"] for r in x["r"])           # merge commit has two parents; branch ref is listed
-    run(tmp_path, "set", "P0.01", "~", "--note", "go"); git(tmp_path, "add", "-A"); git(tmp_path, "commit", "-qm", "plan: start")
-    run(tmp_path, "set", "P0.01", "x", "--note", "ok"); git(tmp_path, "add", "-A"); git(tmp_path, "commit", "-qm", "plan: done")
+    r1 = run(tmp_path, "set", "P0.01", "~", "--note", "go"); assert r1.returncode == 0, r1.stderr
+    git(tmp_path, "add", "--", tm.DEF["plan"]); git(tmp_path, "commit", "-qm", "plan: start")
+    r2 = run(tmp_path, "set", "P0.01", "x", "--note", "ok"); assert r2.returncode == 0, r2.stderr
+    git(tmp_path, "add", "--", tm.DEF["plan"]); git(tmp_path, "commit", "-qm", "plan: done")
     h = tm.history(tmp_path, {**tm.DEF}); assert [p["done"] for p in h][-2:] == [0, 1] and all(p["total"] == 4 for p in h[-2:])
 
 
