@@ -360,8 +360,12 @@ def test_runner_allowlist_token_and_live_status(tmp_path):
         if run_.get("state") in ("passed", "failed"): break
         time.sleep(0.1)
     assert run_["state"] == "passed" and run_["code"] == 0 and any("##" in l for l in run_["tail"])
-    assert c.post("/api/run", json={"cmd": "git definitely-not-a-command"}, headers=h).status_code == 200; time.sleep(1.0)
-    assert c.get("/api/runs").json()["git definitely-not-a-command"]["state"] == "failed"
+    assert c.post("/api/run", json={"cmd": "git definitely-not-a-command"}, headers=h).status_code == 200
+    for _ in range(50):
+        bad_run = c.get("/api/runs").json().get("git definitely-not-a-command", {})
+        if bad_run.get("state") in ("passed", "failed"): break
+        time.sleep(0.1)
+    assert bad_run.get("state") == "failed"
     assert c.get("/api/plan_at?rev=zzzz").status_code == 400 and c.get("/api/plan_at?rev=" + "0" * 40).status_code == 404
     assert "cycles" in c.get("/api/graph").json() and c.get("/api/stack").json()["name"] == tmp_path.name
 

@@ -82,15 +82,15 @@ def lock(root, timeout=None):
     f = root / ".tm" / "lock"; f.parent.mkdir(exist_ok=True); t0 = time.time(); timeout = timeout or float(os.environ.get("TM_LOCK_TIMEOUT") or os.environ.get("TRACKMARK_LOCK_TIMEOUT") or 10)
     while True:
         try: fd = os.open(f, os.O_CREAT | os.O_EXCL | os.O_WRONLY); os.write(fd, str(os.getpid()).encode()); os.close(fd); break
-        except FileExistsError:
+        except (FileExistsError, PermissionError):
             try:
                 if time.time() - f.stat().st_mtime > 30: f.unlink(); continue
-            except FileNotFoundError: continue
+            except (FileNotFoundError, PermissionError): continue
             if time.time() - t0 > timeout: sys.exit("plan is locked by another writer (.tm/lock) - retry in a moment")
             time.sleep(0.05)
     try: yield
     finally:
-        with contextlib.suppress(FileNotFoundError): f.unlink()
+        with contextlib.suppress(FileNotFoundError, PermissionError): f.unlink()
 
 
 def wr(path, text):  # atomic: a crash or concurrent reader never sees a half-written plan
