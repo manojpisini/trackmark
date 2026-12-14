@@ -12,7 +12,7 @@ __pycache__/
 dist/
 build/
 mock_project/
-AGENTS.md
+/AGENTS.md
 backups/
 assets/Original/
 CLAUDE.md
