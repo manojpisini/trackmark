@@ -280,6 +280,8 @@ def test_git_depth_tags_churn_graph_and_history(tmp_path):
     assert "- [x] **P0.01**" in plan(tmp_path).read_text()
     subprocess.run(["git", "add", "--", tm.DEF["plan"]], cwd=tmp_path, check=True, capture_output=True, text=True, env={**os.environ, **G_ENV})
     subprocess.run(["git", "commit", "-qm", "plan: done"], cwd=tmp_path, check=True, capture_output=True, text=True, env={**os.environ, **G_ENV, "GIT_AUTHOR_DATE": "2026-10-01T10:00:02+00:00", "GIT_COMMITTER_DATE": "2026-10-01T10:00:02+00:00"})
+    head_plan = tm.git(tmp_path, "show", f"HEAD:{tm.DEF['plan']}") or ""
+    assert "- [x] **P0.01**" in head_plan, repr(head_plan[:300])
     h = tm.history(tmp_path, {**tm.DEF}); assert [p["done"] for p in h][-2:] == [0, 1] and all(p["total"] == 4 for p in h[-2:]), h
 
 

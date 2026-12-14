@@ -67,7 +67,7 @@ def root_cfg():
 
 def git(root, *a):
     try:
-        r = subprocess.run(["git", *a], cwd=root, capture_output=True, text=True, timeout=10)
+        r = subprocess.run(["git", *a], cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
         return r.stdout if r.returncode == 0 else None
     except Exception:
         return None
