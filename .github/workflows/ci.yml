@@ -18,9 +18,9 @@ jobs:
       - uses: astral-sh/setup-uv@v4
       - name: Install Python ${{ matrix.python-version }} and dependencies
         run: |
-          uv python install ${{ matrix.python-version }}
-          uv pip install --system -e ".[all]" pytest httpx hypothesis build
+          uv venv --python ${{ matrix.python-version }}
+          uv pip install -e ".[all]" pytest httpx hypothesis build
       - name: Run test suite
-        run: pytest -q
+        run: uv run --no-sync pytest -q
       - name: Build wheel and sdist
-        run: python -m build
+        run: uv run --no-sync python -m build
