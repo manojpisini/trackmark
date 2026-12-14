@@ -274,10 +274,13 @@ def test_git_depth_tags_churn_graph_and_history(tmp_path):
     assert g["tags"][0]["n"] == "v0.1.0" and g["tags"][0]["since"] >= 2 and g["unreleased"]["tag"] == "v0.1.0" and any(r[0] == "a.txt" for r in g["churn"]) and not any(r[0].startswith(".tm/") for r in g["churn"]) and len(g["branches"]) == 2
     top = g["graph"][0]; assert len(top["p"]) == 2 and any("feature/x" in r for x in g["graph"] for r in x["r"])           # merge commit has two parents; branch ref is listed
     r1 = run(tmp_path, "set", "P0.01", "~", "--note", "go"); assert r1.returncode == 0, r1.stderr
-    git(tmp_path, "add", "--", tm.DEF["plan"]); git(tmp_path, "commit", "-qm", "plan: start")
+    subprocess.run(["git", "add", "--", tm.DEF["plan"]], cwd=tmp_path, check=True, capture_output=True, text=True, env={**os.environ, **G_ENV})
+    subprocess.run(["git", "commit", "-qm", "plan: start"], cwd=tmp_path, check=True, capture_output=True, text=True, env={**os.environ, **G_ENV, "GIT_AUTHOR_DATE": "2026-10-01T10:00:01+00:00", "GIT_COMMITTER_DATE": "2026-10-01T10:00:01+00:00"})
     r2 = run(tmp_path, "set", "P0.01", "x", "--note", "ok"); assert r2.returncode == 0, r2.stderr
-    git(tmp_path, "add", "--", tm.DEF["plan"]); git(tmp_path, "commit", "-qm", "plan: done")
-    h = tm.history(tmp_path, {**tm.DEF}); assert [p["done"] for p in h][-2:] == [0, 1] and all(p["total"] == 4 for p in h[-2:])
+    assert "- [x] **P0.01**" in plan(tmp_path).read_text()
+    subprocess.run(["git", "add", "--", tm.DEF["plan"]], cwd=tmp_path, check=True, capture_output=True, text=True, env={**os.environ, **G_ENV})
+    subprocess.run(["git", "commit", "-qm", "plan: done"], cwd=tmp_path, check=True, capture_output=True, text=True, env={**os.environ, **G_ENV, "GIT_AUTHOR_DATE": "2026-10-01T10:00:02+00:00", "GIT_COMMITTER_DATE": "2026-10-01T10:00:02+00:00"})
+    h = tm.history(tmp_path, {**tm.DEF}); assert [p["done"] for p in h][-2:] == [0, 1] and all(p["total"] == 4 for p in h[-2:]), h
 
 
 def test_forge_degrades_gracefully(tmp_path, monkeypatch):
