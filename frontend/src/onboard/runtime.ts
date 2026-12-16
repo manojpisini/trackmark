@@ -6,6 +6,8 @@ async function api(k,b){const r=await fetch("/api/"+k,{method:"POST",headers:{"c
 const STEPS=["Project","Detect","Scope","Documents","Plan","Install"],PREC=[["outline","Outline","Phases only (4–8, each with a measurable exit). Fastest; you refine later."],["standard","Standard","Phases + tasks of at most half a day, roughly 6–12 per phase. Recommended."],["fine","Fine-grained","Tasks ≤ 2 hours with estimates, explicit dependencies and acceptance checks. Best for tight forecasts."]],
 PROG=[["evidence","Evidence only","Work counts as done only with proof — a test run or a cited commit. Recommended."],["trust","Trust document checkboxes","Ticked items in your documents become done (logged as UNVERIFIED so you can audit them)."],["none","Start from zero","Everything starts open; you verify progress yourself later."]];
 const W={kind:"existing",path:"",D:null,top:[],ex:new Set(),docs:new Set(),brief:"",prec:"standard",prog:"evidence",step:1,max:1,dk:"",bt:"path",mode:"existing"};
+const initialPath=document.querySelector('meta[name="tm-init-path"]')?.content||"";
+if(initialPath){W.path=initialPath;$("#path").value=initialPath;}
 function stepper(){$("#steps").innerHTML=STEPS.map((n,i)=>`<li class="${i+1===W.step?"on":i+1<W.step?"done":""}" data-i="${i+1}"><i>${i+1<W.step?"✓":i+1}</i>${n}</li>`).join("")}
 $("#steps").onclick=x=>{const l=x.target.closest("li.done");if(l)go(+l.dataset.i)};
 function go(n){W.step=n;W.max=Math.max(W.max,n);document.querySelectorAll(".step").forEach((s,i)=>s.classList.toggle("hide",i+1!==n));stepper();$("#back").classList.toggle("hide",n===1);$("#next").textContent=n===6?"Install TrackMark":n===1?"Analyze →":"Continue →";$("#err").textContent="";window.scrollTo({top:0,behavior:"smooth"})}

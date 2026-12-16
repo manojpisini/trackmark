@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.3] - 2026-12-16
+
+- Enabled dashboard controlled terminal sessions per project without restarts.
+- Scoped terminal working directories and resource limits to the selected project.
+- Pre-filled onboarding with the current directory when launched through `tm init`.
+- Updated terminal and onboarding documentation.
+
 ## [1.0.2] - 2026-12-16
 
 - Fixed dashboard shell authentication to use the terminal credential.

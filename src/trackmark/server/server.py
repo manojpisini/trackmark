@@ -673,7 +673,7 @@ async def events(r):
 
 
 # ---------------------------------------------------------------- terminal (loopback only, token + same-origin, capped, idle timeout)
-async def term_win(ws, root=None):
+async def term_win(ws, root=None, cfg=None):
     try: from winpty import PtyProcess
     except ImportError: await ws.send_text("pywinpty missing - run through: uv run .tm/tool/trailmark.py serve\r\n"); return await ws.close()
     p_root = root or ROOT
@@ -685,7 +685,7 @@ async def term_win(ws, root=None):
     t = asyncio.create_task(pump())
     try:
         while True:
-            m = await asyncio.wait_for(ws.receive_text(), float(CFG.get("term_idle_min", 30)) * 60)
+            m = await asyncio.wait_for(ws.receive_text(), float((cfg or {}).get("term_idle_min", 30)) * 60)
             if m.startswith("\x01"): c, r_ = json.loads(m[1:]); p.setwinsize(r_, c)
             else: p.write(m)
     except Exception: pass
@@ -700,9 +700,12 @@ async def term(ws):
     tok_ok = ws.query_params.get("t") in (TOKEN, TOKENS.get("terminal")) or bool(TOKENS.get("terminal") and f"tm_terminal={TOKENS.get('terminal')}" in ws.headers.get("cookie", ""))
     ok = (c_cfg.get("terminal", False) and c_cfg.get("terminal_mode", "off") == "rw" and c_cfg.get("host", "127.0.0.1") in ("127.0.0.1", "localhost", "::1") and os.environ.get("TM_TERMINAL") != "0"
           and tok_ok and ws.headers.get("origin", "").split("//")[-1] == ws.headers.get("host"))
-    if not ok or len(TERMS) >= int(c_cfg.get("term_max", 3)): return await ws.close(1008)
+    project_key = str(root.resolve()) if root else ""
+    active_for_project = sum(1 for session in TERMS if getattr(session, "tm_project", "") == project_key)
+    if not ok or active_for_project >= int(c_cfg.get("term_max", 3)): return await ws.close(1008)
+    ws.tm_project = project_key
     await ws.accept(); TERMS.add(ws)
-    if os.name == "nt": return await term_win(ws, root)
+    if os.name == "nt": return await term_win(ws, root, c_cfg)
     import fcntl, pty, signal, termios
     pid, fd = pty.fork()
     if pid == 0:
@@ -732,7 +735,7 @@ async def life(app):
     t = asyncio.create_task(watch()); yield; t.cancel()
 
 
-def guarded_app(port: int, *, terminal: bool = False, extra_hosts: frozenset[str] = frozenset()):
+def guarded_app(port: int, *, terminal: bool = True, extra_hosts: frozenset[str] = frozenset()):
     global TOKENS, TOKEN
     TOKENS = new_tokens(terminal=terminal)
     TOKEN = TOKENS["control"]
