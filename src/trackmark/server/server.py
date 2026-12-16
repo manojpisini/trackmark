@@ -31,8 +31,9 @@ def setup(root, cfg, every):
 if os.environ.get("TM_DEV") or os.environ.get("TRACKMARK_DEV"): setup(*tm.root_cfg(), float(os.environ.get("TM_EVERY", 0.7)))
 
 
-def page():
-    return render_html_shell(HERE, "dashboard.html", TOKEN, ("/assets/dashboard.js", "/assets/dashboard.css"))
+def page(control_token="", terminal_token=""):
+    return render_html_shell(HERE, "dashboard.html", control_token, ("/assets/dashboard.js", "/assets/dashboard.css"),
+                             extra={"__TERMINAL_TOKEN__": terminal_token})
 def gsig(root=None):
     p_root = root or ROOT
     if not p_root: return ("", "", "")
@@ -290,7 +291,10 @@ async def index(r):
                     CFG = cfg
                     _stack.update(t=0, v=None); _dev.update(t=0, v=None)
         except Exception: pass
-    return HTMLResponse(page(), headers={"Cache-Control": "no-store"})
+    control_session = r.cookies.get("tm_control") == TOKEN
+    control_token = TOKEN if control_session else ""
+    terminal_token = TOKENS.get("terminal", "") if control_session else ""
+    return HTMLResponse(page(control_token, terminal_token), headers={"Cache-Control": "no-store"})
 
 
 async def api_projects(r): return JSONResponse(await asyncio.to_thread(get_projects_summary))

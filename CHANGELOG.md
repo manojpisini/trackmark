@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.2] - 2026-12-16
+
+- Fixed dashboard shell authentication to use the terminal credential.
+- Kept terminal credentials out of read-only dashboard pages.
+- Clarified when an active server must be restarted with terminal support.
+
 ## [1.0.1] - 2026-12-16
 
 - Replaced hard-coded dashboard marks with the official TrackMark logo assets.

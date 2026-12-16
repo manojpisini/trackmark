@@ -380,6 +380,31 @@ def srv(root, cfg=None):
     server.setup(root, cfg or {**tm.DEF, "name": root.name}, 0.7); return server, TestClient(server.app, base_url="http://localhost"), {"x-tm-token": server.TOKEN}
 
 
+def test_dashboard_only_renders_terminal_token_to_control_session(proj, monkeypatch):
+    from starlette.testclient import TestClient
+    monkeypatch.setattr(server, "TOKENS", server.TOKENS.copy())
+    monkeypatch.setattr(server, "TOKEN", server.TOKEN)
+    guarded, tokens = server.guarded_app(8765, terminal=True)
+    with TestClient(guarded, base_url="http://127.0.0.1:8765") as control:
+        response = control.get("/?token=" + tokens["control"])
+        assert response.status_code == 200 and f'content="{tokens["terminal"]}"' in response.text
+    with TestClient(guarded, base_url="http://127.0.0.1:8765") as viewer:
+        response = viewer.get("/?token=" + tokens["view"])
+        assert response.status_code == 200
+        assert '<meta name="tm-token" content="">' in response.text
+        assert '<meta name="tm-terminal-token" content="">' in response.text
+
+
+def test_terminal_serve_refuses_to_attach_to_dashboard_without_terminal(proj, monkeypatch):
+    from types import SimpleNamespace
+    from trackmark.core import cli as cli_core
+    monkeypatch.setattr(cli_core, "is_trackmark_server", lambda host, port: True)
+    monkeypatch.setattr(cli_core, "load_hub_info", lambda: {"port": 8765, "control": "control", "terminal_enabled": False})
+    args = SimpleNamespace(port=0, terminal=True, host="", interval=0.7, open=False)
+    with pytest.raises(SystemExit, match="not started with terminal support"):
+        cli_core.serve(proj, {**tm.DEF, "port": 8765}, args)
+
+
 def test_origins_and_inserting_a_task_between_others(proj):
     assert run(proj, "add", "P0", "user task", "--src", "user", "--at", "P0.01").stdout.strip() == "P0.05"
     t = tm.parse(plan(proj).read_text())[0][0]["tasks"]; assert [x["id"] for x in t][:3] == ["P0.01", "P0.05", "P0.02"]        # IDs are permanent, position is free

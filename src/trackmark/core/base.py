@@ -135,10 +135,10 @@ def _restrict_owner_only(path: Path):
 
 
 def save_hub_info(port: int, tokens: dict):
-    """Persist only view and control tokens in ~/.tm/hub.json with owner-only permissions. Never store terminal token."""
+    """Persist session metadata and view/control tokens, never the terminal token."""
     f = tm_home() / "hub.json"
     f.parent.mkdir(parents=True, exist_ok=True)
-    data = {"port": int(port), "pid": os.getpid(), "view": tokens.get("view", ""), "control": tokens.get("control", "")}
+    data = {"port": int(port), "pid": os.getpid(), "view": tokens.get("view", ""), "control": tokens.get("control", ""), "terminal_enabled": bool(tokens.get("terminal"))}
     wr(f, json.dumps(data, indent=2) + "\n")
     _restrict_owner_only(f)
 

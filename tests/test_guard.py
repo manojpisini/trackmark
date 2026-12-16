@@ -97,6 +97,8 @@ def test_websocket_rules():
     c, t = make(terminal=True)
     good = {"Host": f"127.0.0.1:{PORT}", "Origin": BASE, **auth(t["terminal"])}
     assert _ws_ok(c, good)  # positive control: each variant below differs by ONE thing
+    with c.websocket_connect(f"/terminal?t={t['terminal']}", headers={"Host": f"127.0.0.1:{PORT}", "Origin": BASE}) as ws:
+        assert ws.receive_text() == "shell"  # browser WebSocket clients send credentials in the URL
     assert not _ws_ok(c, {k: v for k, v in good.items() if k != "Origin"})        # origin required
     assert not _ws_ok(c, {**good, "Origin": "https://evil.example"})              # cross-site
     assert not _ws_ok(c, {k: v for k, v in good.items() if k != "Authorization"}) # no token

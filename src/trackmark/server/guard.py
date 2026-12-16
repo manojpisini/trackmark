@@ -165,8 +165,13 @@ class LocalGuard:
                 return await send({"type": "http.response.body", "body": b""})
 
         need = LEVELS.index(level)
+        credentials = self._credentials(h)
+        if scope["type"] == "websocket" and scope["path"] == self.terminal_prefix:
+            query = dict(parse_qsl(scope.get("query_string", b"").decode("latin-1")))
+            if query.get("t"):
+                credentials.append(query["t"])
         ok = any((lv := self._level_of(c)) is not None and LEVELS.index(lv) >= need
-                 for c in self._credentials(h))  # fmt: skip
+                 for c in credentials)  # fmt: skip
         if not ok:
             return await self._deny(scope, receive, send, 401, "token")
         await self._pass(scope, receive, send)
