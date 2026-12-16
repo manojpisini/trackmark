@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun build src/dashboard/main.tsx --outfile ../src/trackmark/web/assets/dashboard.js --bundle --minify && bun build src/onboard/main.tsx --outfile ../src/trackmark/web/assets/onboard.js --bundle --minify && bun -e \"const fs=require('fs');fs.copyFileSync('src/styles/dashboard.css','../src/trackmark/web/assets/dashboard.css');fs.copyFileSync('src/styles/onboard.css','../src/trackmark/web/assets/onboard.css');\""
+    "build": "bun build src/dashboard/main.tsx --outfile ../src/trackmark/web/assets/dashboard.js --bundle --minify && bun build src/onboard/main.tsx --outfile ../src/trackmark/web/assets/onboard.js --bundle --minify && bun -e \"const fs=require('fs');fs.copyFileSync('src/styles/dashboard.css','../src/trackmark/web/assets/dashboard.css');fs.copyFileSync('src/styles/onboard.css','../src/trackmark/web/assets/onboard.css');fs.copyFileSync('../assets/SVGs/trackmark_logo.svg','../src/trackmark/web/assets/trackmark_logo.svg');fs.copyFileSync('../assets/PNGs/trackmark_logo.png','../src/trackmark/web/assets/trackmark_logo.png');\""
   },
   "dependencies": {
     "@preact/signals": "^2.12.0",
