@@ -178,6 +178,16 @@ def test_onboarding_cli_routing_global_and_project_scoped(tmp_path, monkeypatch)
     assert len(calls) == prev_len and (tmp_path / ".tm" / "PLAN.md").exists()
 
 
+def test_open_command_starts_dashboard_and_opens_browser(monkeypatch):
+    from trackmark.core import cli as cli_core
+    root = Path.cwd().resolve()
+    seen = []
+    monkeypatch.setattr(cli_core, "root_cfg", lambda: (root, {**cli_core.DEF, "name": "test"}))
+    monkeypatch.setattr(cli_core, "serve", lambda r, c, a, hub_view=False: seen.append((r, a.open)))
+    cli_core.main(["open"])
+    assert seen == [(root, True)]
+
+
 def test_trailofbits_enrichment_deadline_est_and_triage_tickets(tmp_path):
     from trackmark.core import detect
     (tmp_path / "a.py").write_text("import b\n", "utf-8")
