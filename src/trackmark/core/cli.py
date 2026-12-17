@@ -20,12 +20,12 @@ def serve(root, cfg, a, hub_view=False):
     has_plan = (root / cfg["plan"]).exists()
     proj_name = cfg.get("name", root.name)
     slug = root.name.replace(" ", "-")
-    term_on = bool(getattr(a, "terminal", False))
+    # The dashboard owns terminal activation. Mint the per-run terminal capability
+    # up front; each project's persisted terminal_mode still defaults to off.
+    term_on = True
 
     if not a.port and is_trackmark_server(host, target_port):
         hub = load_hub_info()
-        if term_on and (hub.get("port") != target_port or not hub.get("terminal_enabled")):
-            sys.exit(f"active dashboard on port {target_port} was not started with terminal support; stop its server and restart it with `tm serve --terminal`")
         ctrl = hub.get("control", "")
         if has_plan:
             try: register(root, proj_name, port=target_port)
@@ -54,10 +54,7 @@ def serve(root, cfg, a, hub_view=False):
             print("\nDisconnected from TrackMark dashboard.", flush=True)
         return
 
-    if term_on:
-        cfg = {**cfg, "terminal": True, "terminal_mode": "rw"}
-    else:
-        cfg = {**cfg, "terminal": False, "terminal_mode": cfg.get("terminal_mode", "off") if cfg.get("terminal_mode") == "ro" else "off"}
+    cfg = {**cfg, "terminal": cfg.get("terminal_mode", "off") == "rw"}
     server.setup(root, cfg, a.interval)
     port = find_available_port(host, target_port)
     if port != target_port:

@@ -30,7 +30,7 @@ uv sync --extra all
 | `tm init` / `tm init o` / `tm -o .` | Opens **project-scoped onboarding** pre-filled with the current (or target) project directory |
 | `tm init --headless` | Scaffolds `.tm/` silently in the terminal (ideal for CI and scripts) |
 | `tm serve --open` | Starts or attaches to the single-port hub on `8765` for the current project |
-| `tm serve --terminal` | Enables the interactive web terminal for this session only (off by default) |
+| Terminal tab / Settings → Dashboard | Enables interactive shells per project without restarting the dashboard (off by default) |
 
 ## Onboarding Steps
 
