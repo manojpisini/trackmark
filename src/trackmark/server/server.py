@@ -479,6 +479,8 @@ async def api_cfg(r):
             if "exclude" in b:
                 ex = b["exclude"].splitlines() if isinstance(b["exclude"], str) else b["exclude"]
                 cfg["exclude"] = [str(x).strip().replace("\\", "/") for x in ex if str(x).strip() and ".." not in str(x).split("/")][:200]; _stack["t"] = 0
+            if "agent_catalog" in b:
+                cfg["agent_catalog"] = tm.normalize_catalog(b["agent_catalog"])
         except (TypeError, ValueError) as e: return JSONResponse({"error": str(e)}, 400)
         with tm.lock(root): save_cfg(root, cfg)
         await push("state", await asyncio.to_thread(tm.state, root, cfg), project_root=root); asyncio.create_task(bg_map(False, root, cfg))
@@ -542,6 +544,23 @@ async def api_hooks(r):
     root, cfg = resolve_project(r)
     b = await r.json(); ok = await asyncio.to_thread(tm.hook_install, root, b.get("action") == "remove")
     await push("state", await asyncio.to_thread(tm.state, root, cfg), project_root=root); return JSONResponse({"ok": ok, "hooks": tm.hook_state(root)}, 200 if ok else 400)
+
+
+async def api_agents(r):
+    root, cfg = resolve_project(r)
+    if not root: return JSONResponse(tm.default_catalog())
+    if r.method == "GET":
+        return JSONResponse({**tm.catalog_usage(tm.agent_catalog(cfg), {}), "metadata": tm.catalog_metadata()})
+    if r.headers.get("x-tm-token") != TOKEN: return JSONResponse({"error": "forbidden"}, 403)
+    b = await r.json()
+    data = b.get("catalog") if isinstance(b.get("catalog"), dict) else b
+    def save():
+        cat = tm.save_catalog(cfg, data)
+        save_cfg(root, cfg)
+        return cat
+    with tm.lock(root): cat = await asyncio.to_thread(save)
+    await push("state", await asyncio.to_thread(tm.state, root, cfg), project_root=root)
+    return JSONResponse({"ok": True, "catalog": cat, "metadata": tm.catalog_metadata()})
 
 
 async def api_tickets(r):
@@ -772,7 +791,7 @@ app = Starlette(
             Route("/api/project/delete", api_project_delete, methods=["POST"]), Route("/api/register", api_register, methods=["POST", "GET"]),
             Route("/api/state", api_state), Route("/api/files", api_files), Route("/api/config", api_cfg, methods=["GET", "PUT"]), Route("/api/graph", api_graph), Route("/api/map/rebuild", api_map_rebuild, methods=["POST"]), Route("/api/prompt", api_prompt), Route("/api/hooks", api_hooks, methods=["POST"]),
             Route("/api/stack", api_stack), Route("/api/dev", api_dev), Route("/api/history", api_history), Route("/api/plan_at", api_plan_at), Route("/api/forge", api_forge), Route("/api/docs", api_docs), Route("/api/log", api_log),
-            Route("/api/run", api_run, methods=["POST"]), Route("/api/run_stop", api_run_stop, methods=["POST"]), Route("/api/runs", api_runs),
+            Route("/api/run", api_run, methods=["POST"]), Route("/api/run_stop", api_run_stop, methods=["POST"]), Route("/api/runs", api_runs), Route("/api/agents", api_agents, methods=["GET", "PUT"]),
             Route("/api/profile", api_profile, methods=["PUT"]), Route("/api/brief", api_brief, methods=["PUT"]), Route("/api/milestone", api_milestone, methods=["POST"]), Route("/api/schedule/adjust", api_schedule_adjust, methods=["POST"]),
             Route("/api/task", api_task, methods=["POST"]), Route("/api/phase", api_phase, methods=["POST"]), Route("/api/task_state", api_task_state, methods=["POST"]),
             Route("/api/tickets", api_tickets), Route("/api/tickets/triage", api_tickets_triage), Route("/api/ticket", api_ticket_add, methods=["POST"]), Route("/api/ticket/update", api_ticket_update, methods=["POST"]), Route("/api/ticket/comment", api_ticket_comment, methods=["POST"]), Route("/api/ticket/resolve", api_ticket_resolve, methods=["POST"]), Route("/api/ticket/state", api_ticket_state, methods=["POST"]),

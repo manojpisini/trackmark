@@ -349,3 +349,60 @@ def test_onboarding_scoped_tasks_and_modular_commit_rules(tmp_path):
     r2 = run(tmp_path, "init", "off-app", "--headless", "--no-commit-rules")
     assert r2.returncode == 0, r2.stderr
     assert json.loads((tmp_path / "off-app" / ".tm" / "config.json").read_text("utf-8"))["commit_rules"] == {"enabled": False}
+
+
+def test_agent_catalog_identities_departments_and_no_gender_metadata(tmp_path):
+    from starlette.testclient import TestClient
+    from trackmark.core import agents as agmod
+    from trackmark.server import server
+
+    d = agmod.default_catalog()
+    assert len(d["departments"]) >= 5 and len(d["agents"]) >= 5
+    assert "gender" not in agmod.catalog_metadata()["agent_fields"]
+    assert all(set(a) <= set(agmod.AGENT_FIELDS) for a in d["agents"])
+
+    cat = agmod.normalize_catalog({
+        "departments": [{"name": "Platform"}, {"id": "platform", "name": "Dup"}, {"name": ""}],
+        "agents": [
+            {"name": "Nova Reed", "role": "Builder", "department": "platform", "status": "active", "gender": "female", "pronouns": "she/her", "inferred_gender": "x"},
+            {"name": "Nova Reed", "department": "missing-dept", "status": "weird", "gender": "male"},
+            {"role": "No name"},
+        ],
+    })
+    assert [x["id"] for x in cat["departments"]][0] == "platform"
+    assert cat["agents"][0]["id"] == "nova-reed" and cat["agents"][0]["department"] == "platform"
+    assert all("gender" not in a and "pronouns" not in a and "inferred_gender" not in a for a in cat["agents"])
+    assert cat["agents"][1]["department"] == "unassigned" and cat["agents"][1]["status"] == "active"
+    assert any(x["id"] == "unassigned" for x in cat["departments"])
+    assert len({a["id"] for a in cat["agents"]}) == len(cat["agents"])
+    assert agmod.agent_catalog({}) == agmod.default_catalog()
+
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".tm").mkdir()
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "PLAN.md").write_text(
+        "# P\n\n<!-- PROGRESS:BEGIN -->\n<!-- PROGRESS:END -->\n\n<!-- LOG:BEGIN -->\n<!-- LOG:END -->\n\n## T\n\n### P1 · Flow\n> **Exit:** works · **Est:** 1d\n- [ ] **P1.01** Build thing\n",
+        "utf-8",
+    )
+    cfg = {**server.tm.DEF, "name": "demo", "plan": "docs/PLAN.md"}
+    server.setup(tmp_path, cfg, 0.7)
+    c = TestClient(server.app, base_url="http://localhost")
+    h = {"x-tm-token": server.TOKEN}
+    assert c.public.get("/api/agents").json()["agents"] if hasattr(c, "public") else c.get("/api/agents").json()["agents"]
+    assert c.put("/api/agents", json={"catalog": {"agents": []}}).status_code == 403
+    saved = c.put("/api/agents", json={"catalog": {
+        "departments": [{"name": "Platform", "description": "Shared runtime"}],
+        "agents": [{"name": "Nova Reed", "role": "Builder", "department": "platform", "gender": "female"},
+                   {"id": "ada-quill", "name": "Ada Quill", "department": "engineering"}],
+    }}, headers={**h, "x-tm-project": "demo"})
+    assert saved.status_code == 200, saved.text
+    body = saved.json()
+    assert body["catalog"]["agents"][0]["id"] == "nova-reed" and "gender" not in body["catalog"]["agents"][0]
+    assert any(x["id"] == "unassigned" for x in body["catalog"]["departments"])
+    disk = json.loads((tmp_path / ".tm" / "config.json").read_text("utf-8"))
+    assert disk["agent_catalog"]["agents"][0]["name"] == "Nova Reed"
+    st = c.get("/api/state", headers={**h, "x-tm-project": "demo"}).json()
+    assert st["agentCatalog"]["agents"][0]["id"] == "nova-reed" and "usage" in st["agentCatalog"]["agents"][0]
+    # Config PUT also normalizes catalog data (never stores gender metadata).
+    r = c.put("/api/config", json={"agent_catalog": {"agents": [{"name": "Kai Stone", "gender": "nonbinary", "department": "engineering"}]}}, headers={**h, "x-tm-project": "demo"})
+    assert r.status_code == 200 and "gender" not in json.dumps(disk) and "gender" not in json.dumps(c.get("/api/state", headers={**h, "x-tm-project": "demo"}).json()["agentCatalog"])
