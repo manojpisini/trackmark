@@ -7,6 +7,7 @@ All commands can be run as `tm <cmd>` or `trackmark <cmd>`.
 | Command | Description |
 |---|---|
 | `tm doctor` | Verify repo, plan markers, lint, profile, and architecture rules |
+| `tm open` | Open or attach to this project's dashboard in the browser |
 | `tm context [--since-handoff] [--budget]` | Token-lean session primer with optional handoff diff and token budget |
 | `tm next [N]` | List next ready tasks whose `--after` dependencies are met |
 | `tm add PHASE "text" [--after ID] [--est 2h] [--at ID]` | Add a task (origin `agent`) |

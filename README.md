@@ -1,5 +1,10 @@
 <p align="center">
-  <img src="assets/SVGs/trackmark_full_logo_lateral.svg" alt="TrackMark Logo" width="340">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/SVGs/trackmark_full_logo_lateral_white.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/SVGs/trackmark_full_logo_lateral.svg">
+    <!-- Fallback if no preference matches -->
+    <img src="assets/SVGs/trackmark_full_logo_lateral.svg" alt="TrackMark logo" width="340">
+  </picture>
 </p>
 
 <p align="center">

@@ -472,7 +472,7 @@ overview:()=>`${C.onboarding?`<div class="c hl warnb" style="margin-bottom:10px"
 </div>
 <div class="g two" style="margin-top:10px">
 <div class="c"><h3>${ic("git")}Plan history<span class="sp"></span><span class="m" style="font-weight:400;text-transform:none;letter-spacing:0">click a point to time-travel</span></h3><div style="height:150px;position:relative"><canvas id="ch3" data-hold></canvas>${!window.HIST||!window.HIST.length?'<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--m);font-size:11.5px">No plan history snapshots yet</div>':''}</div></div>
-<div class="c"><h3>${ic("log")}Recent activity<span class="sp"></span><button class="gh2" data-tab="log">all logs</button></h3>${S.log.slice(0,7).map(r=>`<div class="fl" data-k="ra${e(r.id)}">${lvC(r.lvl)}<code>${e(r.s)}</code><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${cd(r.n)}</span><span class="m" data-live-ago="${e(r.t)}">${ago(r.t)}</span></div>`).join("")||'<div class="m" style="padding:24px 0;text-align:center">No log rows yet.</div>'}</div>
+<div class="c"><h3>${ic("log")}Recent activity<span class="sp"></span><button class="gh2" data-act="panel" data-panel="logs">all logs</button></h3>${S.log.slice(0,7).map(r=>`<div class="fl" data-k="ra${e(r.id)}">${lvC(r.lvl)}<code>${e(r.s)}</code><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${cd(r.n)}</span><span class="m" data-live-ago="${e(r.t)}">${ago(r.t)}</span></div>`).join("")||'<div class="m" style="padding:24px 0;text-align:center">No log rows yet.</div>'}</div>
 </div>`,
 tasks:()=>{const q=ui.q.toLowerCase(),show=t=>(ui.f==="all"||t.s===ui.f)&&!(ui.hide&&t.s==="done")&&(!q||(t.id+" "+t.t).toLowerCase().includes(q))&&(!ui.fo||t.src===ui.fo),nextP="P"+(Math.max(0,...P.map(p=>+String(p.id).replace(/\D/g,"")||0))+1),O={wip:0,blocked:1,open:2,done:3},dm=t=>(ts(t.end||new Date().toISOString().slice(0,16))-ts(t.start))||0,
 srt=a=>ui.sort==="state"?[...a].sort((x,y)=>O[x.s]-O[y.s]):ui.sort==="recent"?[...a].sort((x,y)=>(y.at||"").localeCompare(x.at||"")):ui.sort==="slow"?[...a].sort((x,y)=>dm(y)-dm(x)):a,
@@ -483,30 +483,82 @@ return`<div class="bar2"><input type="search" data-ui="q" placeholder="filter ta
 ${ui.addphase?`<div class="c" style="margin-bottom:10px"><h3>${ic("plus")}New phase</h3><div class="addf" style="border:0;padding:0;background:none;grid-template-columns:90px 1fr 1fr 90px auto auto"><input data-ui="pi" placeholder="${nextP}" value="${e(ui.pi)}" aria-label="phase id"><input data-ui="pt" placeholder="title" value="${e(ui.pt)}" aria-label="phase title"><input data-ui="px" placeholder="exit criteria (measurable)" value="${e(ui.px)}" aria-label="exit criteria"><input data-ui="pe" placeholder="est 2 d" value="${e(ui.pe)}" aria-label="estimate"><button class="pri" data-act="addphasego" data-id="${nextP}">create</button><button class="gh2" data-act="addcancel">cancel</button></div></div>`:""}`+
 P.map(p=>{const ts_=p.tasks.filter(show);if(!ts_.length&&(q||ui.f!=="all"||ui.fo)&&ui.addph!==p.id)return"";const k={done:0,wip:0,blocked:0,open:0};p.tasks.forEach(t=>k[t.s]++);const est=p.tasks.reduce((a,t)=>a+(t.est||0),0);
 return`<details class="ph" data-k="p-${e(p.id)}"${p.tasks.some(t=>t.s==="wip")||ui.addph===p.id?" open":""}><summary><span class="ptag">${e(p.id)}</span><span class="phead"><b>${e(p.title)}</b> ${origin(p.src)}<span class="n" style="display:inline;margin-left:8px">${p.exit?"exit: "+cd(p.exit):""}</span></span><div class="ph-bar">${seg(k.done,k.wip,k.blocked,p.tasks.length)}</div><span class="mono ph-count">${k.done}/${p.tasks.length}</span><span class="ph-est">${est?`<span class="chip">${+est.toFixed(1)}h</span>`:""}</span><button class="gh2 ph-add" data-act="addat" data-ph="${e(p.id)}">${ic("plus")}task</button></summary>${srt(ts_).map(t=>row(p,t)+(ui.addph===p.id&&ui.addat===t.id?addf(p,t.id):"")).join("")}${ui.addph===p.id&&!ui.addat?addf(p,""):""}</details>`}).join("")||'<div class="c m">No matching tasks.</div>'},
-tickets:()=>{const curView=(window.ui&&window.ui.ticketView)||ui.ticketView||"tickets";const D=window.DOCS||{};const q=(ui.tq||"").toLowerCase(),f=ui.tf||"all",p_filt=ui.tp||"all";
+tickets:()=>{const curView=(window.ui&&window.ui.ticketView)||ui.ticketView||"tickets";const D=window.DOCS||{};const q=(ui.tq||"").toLowerCase(),f=ui.tf||"all",p_filt=ui.tp||"all",tgroup=ui.triageGroup||"all";
+const TA=S.ticketAlerts||{alerts:[],groups:{}};const ALERTS=TA.alerts||[];const GR=TA.groups||{};
 const list=(S.tickets||[]).filter(t=>{
   if(f==="active"&&t.status!=="open"&&t.status!=="wip")return false;
   if(f!=="all"&&f!=="active"&&t.status!==f)return false;
   if(p_filt!=="all"&&t.priority!==p_filt)return false;
-  if(q&&!(t.id+" "+t.title+" "+t.evidence+" "+(t.task||"")).toLowerCase().includes(q))return false;
+  if(q&&!(t.id+" "+t.title+" "+(t.evidence||"")+" "+(t.task||"")+" "+(t.description||"")+" "+((t.scope||{}).impact||"")).toLowerCase().includes(q))return false;
   return true;
 });
 const prio_cls={P0:"b",P1:"w",P2:"a",P3:"m"};
+const tk=id=>(S.tickets||[]).find(t=>t.id===id);
+const sla_badge=t=>t.sla_status==="breached"?`<span class="chip b s-late" title="SLA Breached">⚠️ ${e(t.rem)}</span>`:t.sla_status==="at-risk"?`<span class="chip w s-at-risk" title="SLA At Risk (<20% left)">⏳ ${e(t.rem)}</span>`:t.sla_status==="met"?`<span class="chip ok s-done" title="SLA Met">✓ SLA met</span>`:`<span class="chip ok s-on-track" title="SLA On Track">✓ ${e(t.rem)}</span>`;
 const viewBar=`<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px">
   <div class="seg" role="group" aria-label="ticket view">
     <button type="button" class="${curView==='tickets'?'on':''}" data-act="ticket-view" data-v="tickets">${ic("tickets")} SLA Tickets (${(S.tickets||[]).length})</button>
-    <button type="button" class="${curView==='blockers'?'on':''}" data-act="ticket-view" data-v="blockers">${ic("bug")} Blockers Register</button>
+    <button type="button" class="${curView==='triage'?'on':''}" data-act="ticket-view" data-v="triage">${ic("bug")} Triage Alerts${ALERTS.length?` <small class="${TA.breached?'b':'w'}">${ALERTS.length}</small>`:""}</button>
+    <button type="button" class="${curView==='blockers'?'on':''}" data-act="ticket-view" data-v="blockers">${ic("x")} Blockers Register</button>
   </div>
-  ${curView==='tickets'?`<button class="pri" data-act="ticket-add">${ic("plus")}New Ticket</button>`:`<span class="m mono" style="font-size:11.5px">.tm/docs/BLOCKERS.md</span>`}
+  ${curView==='blockers'?`<span class="m mono" style="font-size:11.5px">.tm/docs/BLOCKERS.md</span>`:`<button class="pri" data-act="ticket-add">${ic("plus")}New Ticket</button>`}
 </div>`;
+const alertBanner=ALERTS.length?`<div class="c warn" role="alert" style="margin-bottom:10px;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:240px"><b>${ALERTS.length} unresolved ticket alert${ALERTS.length===1?"":"s"}</b><div class="m" style="font-size:11.5px;margin-top:3px">${ALERTS.slice(0,3).map(a=>`<div>${e(a.message)}</div>`).join("")}${ALERTS.length>3?`<div>+${ALERTS.length-3} more…</div>`:""}</div></div><button class="gh2 sm" data-act="ticket-view" data-v="triage">Open triage</button></div>`:"";
+const ctxBlock=t=>{const sc=t.scope||{},ex=t.extra||{},exK=Object.keys(ex);return`<div class="g two" style="margin-top:8px;gap:8px 14px">
+  <div><span class="m" style="font-size:10.5px;text-transform:uppercase">What happened</span><div style="white-space:pre-wrap">${e(t.description)||'<span class="m">not captured yet</span>'}</div></div>
+  <div><span class="m" style="font-size:10.5px;text-transform:uppercase">Affected scope</span><div>${e(sc.impact)||'<span class="m">not captured yet</span>'}${(sc.components||[]).length?` <span class="chip">${e((sc.components||[]).join(", "))}</span>`:""}${(sc.files||[]).length?` <span class="chip">${e((sc.files||[]).join(", "))}</span>`:""}${sc.environment?` <span class="chip">${e(sc.environment)}</span>`:""}${sc.version?` <span class="chip">${e(sc.version)}</span>`:""}</div></div>
+  <div><span class="m" style="font-size:10.5px;text-transform:uppercase">Why it matters</span><div style="white-space:pre-wrap">${e(t.rationale)||'<span class="m">not captured yet</span>'}</div></div>
+  <div><span class="m" style="font-size:10.5px;text-transform:uppercase">How to reproduce</span><div style="white-space:pre-wrap">${e(t.repro)||'<span class="m">not captured yet</span>'}</div></div>
+  <div><span class="m" style="font-size:10.5px;text-transform:uppercase">Who / when</span><div>${e(t.reporter||t.by||"agent")} · observed ${e(t.observed_at||t.created)} · created ${e(t.created)}</div></div>
+  <div><span class="m" style="font-size:10.5px;text-transform:uppercase">Custom fields</span><div>${exK.length?exK.map(k=>`<span class="chip">${e(k)}: ${e(ex[k])}</span>`).join(" "):'<span class="m">none</span>'}</div></div>
+</div>`};
+const detailHtml=t=>{if(!t)return"";return`<div class="c hl" style="margin-bottom:10px">
+  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">${ic("tickets")}${e(t.id)} · ${e(t.title)}</h3><span class="chip ${t.status==="resolved"?"ok":t.status==="wip"?"w":"m"}">${e(t.status)}</span><b class="${prio_cls[t.priority]||'m'} mono">${e(t.priority)}</b>${sla_badge(t)}<span class="sp"></span><button class="gh2 sm" data-act="ticket-close">Close</button></div>
+  ${ctxBlock(t)}
+  <div class="g two" style="margin-top:12px;gap:12px">
+    <div><h4 style="margin:0 0 4px">Timeline (${(t.timeline||[]).length})</h4><div class="m" style="font-size:11.5px;max-height:170px;overflow:auto">${(t.timeline||[]).map(ev=>`<div style="padding:3px 0;border-bottom:1px solid var(--l)"><b>${e(ev.event)}</b> · ${e(ev.at)} · ${e(ev.by)}<div style="white-space:pre-wrap">${e(ev.detail)}</div></div>`).join("")||'<span class="m">No events yet</span>'}</div></div>
+    <div><h4 style="margin:0 0 4px">Comments (${(t.comments||[]).length})</h4><div class="m" style="font-size:11.5px;max-height:170px;overflow:auto">${(t.comments||[]).map(c=>`<div style="padding:3px 0;border-bottom:1px solid var(--l)"><b>${e(c.by)}</b> · ${e(c.at)}<div style="white-space:pre-wrap">${e(c.text)}</div></div>`).join("")||'<span class="m">No comments yet</span>'}</div></div>
+  </div>
+  ${t.resolution?`<div class="n ok" style="margin-top:10px;white-space:pre-wrap"><b>Resolution report</b>\n${e(t.resolution.report||t.evidence||"")}</div>`:t.evidence?`<div class="n ok" style="margin-top:10px;white-space:pre-wrap"><b>Resolution:</b> ${e(t.evidence)}</div>`:""}
+  <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+    ${t.status!=="resolved"&&t.status!=="closed"?`<button class="gh2 sm" data-act="ticket-edit" data-id="${e(t.id)}">${ic("settings")}Edit context</button><button class="gh2 sm" data-act="ticket-comment" data-id="${e(t.id)}">${ic("plus")}Add comment</button>`:""}
+    ${t.status==="open"?`<button class="gh2 sm" data-act="ticket-wip" data-id="${e(t.id)}">Start</button>`:""}
+    ${t.status!=="resolved"&&t.status!=="closed"?`<button class="cmd sm" data-act="ticket-resolve" data-id="${e(t.id)}">Resolve</button>`:""}
+  </div>
+</div>`};
 if(curView==="blockers"){
   if(!window.DOCS){
     return viewBar + `<div class="c m" style="padding:32px 16px;text-align:center"><div style="font-size:24px;margin-bottom:6px">${ic("bug")}</div><b>Loading blockers data…</b></div>`;
   }
   return viewBar + renderBlockers((D["BLOCKERS.md"]&&D["BLOCKERS.md"].text)||"");
 }
+if(curView==="triage"){
+  const groups=[["breached","Breached SLAs","b"],["at-risk","At risk","w"],["awaiting_user","Awaiting user","w"],["needs_context","Needs context","m"],["unassigned","Unassigned","m"]];
+  const ids=ALERTS.map(a=>a.ticket);
+  let shown=(S.tickets||[]).filter(t=>ids.includes(t.id));
+  if(tgroup!=="all"){const allowed=new Set(GR[tgroup]||[]);shown=shown.filter(t=>allowed.has(t.id))}
+  return viewBar+alertBanner+`<div class="g k">
+    ${kpi("unresolved",TA.unresolved||0,TA.unresolved?"w":"")}
+    ${kpi("breached SLAs",TA.breached||0,TA.breached?"b":"")}
+    ${kpi("at risk",TA.at_risk||0,TA.at_risk?"w":"")}
+    ${kpi("awaiting user",TA.awaiting_user||0,TA.awaiting_user?"w":"")}
+    ${kpi("needs context",TA.needs_context||0,TA.needs_context?"m":"")}
+  </div>
+  <div class="seg" role="group" aria-label="triage filter" style="margin-top:10px;flex-wrap:wrap">
+    <button type="button" class="${tgroup==='all'?'on':''}" data-act="triage-group" data-v="all">All alerts (${shown.length})</button>
+    ${groups.map(g=>`<button type="button" class="${tgroup===g[0]?'on':''}" data-act="triage-group" data-v="${g[0]}">${g[1]} (${(GR[g[0]]||[]).length})</button>`).join("")}
+  </div>
+  ${detailHtml(ui.ticketSel?tk(ui.ticketSel):null)}
+  <div class="c hl" style="margin-top:10px"><h3>${ic("bug")}Unresolved ticket triage</h3>
+    ${shown.length?shown.map(t=>{const al=ALERTS.find(a=>a.ticket===t.id);return`<div class="tk" style="grid-template-columns:24px 64px 46px 1fr auto;align-items:center;padding:8px 12px">
+      <span class="st">${t.status==="wip"?"◐":"○"}</span><code>${e(t.id)}</code><b class="${prio_cls[t.priority]||'m'} mono">${e(t.priority)}</b>
+      <div style="min-width:0"><div style="font-weight:600">${e(t.title)}</div><div class="m" style="font-size:11px">${e(al?al.message:"Unresolved ticket")}${(t.scope||{}).impact?` · scope: ${e(t.scope.impact)}`:""}</div></div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${sla_badge(t)}<button class="gh2 sm" data-act="ticket-open" data-id="${e(t.id)}">Details</button><button class="cmd sm" data-act="ticket-resolve" data-id="${e(t.id)}">Resolve</button></div>
+    </div>`}).join(""):`<p class="m">No unresolved tickets in this triage group.</p>`}
+  </div>`;
+}
 const emptyTickets = `<div style="padding:36px 16px;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="font-size:26px;margin-bottom:8px">${ic("tickets")}</div><b style="font-size:13px;color:var(--t)">No Tickets Found</b><p class="m" style="margin:6px auto 14px;font-size:12px;max-width:440px">${q||f!=="all"||p_filt!=="all"?"No tickets matched your filter criteria.":"No tickets have been recorded yet. Track bugs, tasks, or SLA timers with automated breach warnings."}</p>${!ui.addticket?`<button class="pri sm" data-act="ticket-add" style="align-self:center;display:inline-flex;width:fit-content;margin:0 auto;padding:6px 16px">${ic("plus")}Create Ticket</button>`:""}</div>`;
-return viewBar+`<div class="g k">
+return viewBar+alertBanner+`<div class="g k">
   ${kpi("active tickets",tk_open+tk_wip,tk_breached?"b":tk_atrisk?"w":"")}
   ${kpi("open",tk_open,"")}
   ${kpi("in progress",tk_wip,"w")}
@@ -524,6 +576,7 @@ return viewBar+`<div class="g k">
   <span class="sp"></span>
   <button class="pri" data-act="ticket-add">${ic("plus")}New Ticket</button>
 </div>
+${detailHtml(ui.ticketSel?tk(ui.ticketSel):null)}
 ${ui.addticket?`<div class="c hl" style="margin-bottom:10px">
   <h3>${ic("plus")}Create Ticket with SLA Target</h3>
   <div class="g two" style="margin-top:6px">
@@ -548,6 +601,11 @@ ${ui.addticket?`<div class="c hl" style="margin-bottom:10px">
     </label>
     <label>Custom SLA override (optional)<input data-ui="nt_sla" placeholder="e.g. 12h, 48h, 5d" value="${e(ui.nt_sla||"")}"></label>
     <label>Linked Task ID (optional)<input data-ui="nt_task" placeholder="e.g. P1.02" value="${e(ui.nt_task||"")}"></label>
+    <label>Reporter (who)<input data-ui="nt_reporter" placeholder="name or email" value="${e(ui.nt_reporter||"")}"></label>
+    <label>Affected scope (what/which)<input data-ui="nt_scope" placeholder="e.g. auth/session, checkout, staging" value="${e(ui.nt_scope||"")}"></label>
+    <label style="grid-column:1/-1">Description (what happened)<textarea data-ui="nt_desc" rows="2" placeholder="Observed behavior and impact">${e(ui.nt_desc||"")}</textarea></label>
+    <label>Rationale (why it matters)<input data-ui="nt_rationale" placeholder="e.g. Blocks signups on staging" value="${e(ui.nt_rationale||"")}"></label>
+    <label>Reproduce / how (optional)<input data-ui="nt_repro" placeholder="Steps or command" value="${e(ui.nt_repro||"")}"></label>
   </div>
   <div style="display:flex;gap:8px;margin-top:8px">
     <button class="pri" data-act="ticket-add-go">Create Ticket</button>
@@ -557,27 +615,26 @@ ${ui.addticket?`<div class="c hl" style="margin-bottom:10px">
 <div class="c hl" style="margin-top:10px">
   <h3>${ic("tickets")}Tickets Register &amp; SLA Status</h3>
   ${list.length?list.map(t=>{
-    const sla_badge = t.sla_status==="breached"?`<span class="chip b s-late" title="SLA Breached">⚠️ ${e(t.rem)}</span>`:
-                      t.sla_status==="at-risk"?`<span class="chip w s-at-risk" title="SLA At Risk (<20% left)">⏳ ${e(t.rem)}</span>`:
-                      t.sla_status==="met"?`<span class="chip ok s-done" title="SLA Met">✓ SLA met</span>`:
-                      `<span class="chip ok s-on-track" title="SLA On Track">✓ ${e(t.rem)}</span>`;
+    const missing=(t.description?0:1)+(((t.scope||{}).impact||(t.scope||{}).components||[]).length?0:1)+(t.rationale?0:1);
     return`<div class="tk ${t.status==="resolved"?"done":t.status==="wip"?"wip":""}" style="grid-template-columns:24px 68px 46px 1fr auto;align-items:center;padding:8px 12px">
       <span class="st">${t.status==="resolved"?"●":t.status==="wip"?"◐":"○"}</span>
       <code>${e(t.id)}</code>
       <b class="${prio_cls[t.priority]||'m'} mono">${e(t.priority)}</b>
       <div style="min-width:0;overflow:hidden">
-        <div style="font-weight:600">${e(t.title)} ${t.task?`<span class="chip">${e(t.task)}</span>`:""}</div>
+        <div style="font-weight:600">${e(t.title)} ${t.task?`<span class="chip">${e(t.task)}</span>`:""}${(t.scope||{}).impact?`<span class="chip">${e(t.scope.impact)}</span>`:""}${(t.comments||[]).length?`<span class="chip">${t.comments.length} comment${t.comments.length===1?"":"s"}</span>`:""}${t.status!=="resolved"&&t.status!=="closed"&&missing?`<span class="chip w">${missing} context gap${missing===1?"":"s"}</span>`:""}</div>
         <div class="m" style="font-size:11px;margin-top:2px">Created ${e(t.created)} by <b>${e(t.by||'agent')}</b> · Target: ${e(t.target)} (${e(t.sla)})${t.resolved?" · Resolved: "+e(t.resolved):""}</div>
+        ${t.description?`<div class="m" style="margin-top:3px;font-size:11.5px">${e(t.description)}</div>`:""}
         ${t.evidence?`<div class="n ok" style="margin-top:3px;font-size:11.5px"><b>Resolution:</b> ${cd(t.evidence)}</div>`:""}
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        ${sla_badge}
+        ${sla_badge(t)}
         <span class="chip ${t.status==="resolved"?"ok":t.status==="wip"?"w":"m"}">${e(t.status)}</span>
-        ${t.status!=="resolved"?`
-          <div class="btns">
-            ${t.status!=="wip"?`<button class="gh2 sm" data-act="ticket-wip" data-id="${e(t.id)}">Start</button>`:""}
-            <button class="cmd sm" data-act="ticket-resolve" data-id="${e(t.id)}" title="Resolve ticket with evidence note">Resolve</button>
-          </div>`:""}
+        <div class="btns">
+          <button class="gh2 sm" data-act="ticket-open" data-id="${e(t.id)}">Details</button>
+          ${t.status!=="resolved"&&t.status!=="closed"?`<button class="gh2 sm" data-act="ticket-edit" data-id="${e(t.id)}">Edit</button>`:""}
+          ${t.status!=="resolved"&&t.status!=="closed"&&t.status!=="wip"?`<button class="gh2 sm" data-act="ticket-wip" data-id="${e(t.id)}">Start</button>`:""}
+          ${t.status!=="resolved"&&t.status!=="closed"?`<button class="cmd sm" data-act="ticket-resolve" data-id="${e(t.id)}" title="Resolve ticket with evidence note">Resolve</button>`:""}
+        </div>
       </div>
     </div>`}).join(""):emptyTickets}
 </div>`},
@@ -607,6 +664,10 @@ dev:()=>{
   const cats=Object.keys(stats.by_category||{}).sort();
   const langs=cb.languages||[];
   const scripts=tc.scripts||{};
+  const pf=S.profile||{},pCmds=[["Build",pf.Build],["Test",pf.Test],["Lint",pf.Lint],["Run",pf.Run]].filter(([,v])=>v&&v!=="TODO");
+  const runs=Object.values(window.RUNS||{}).sort((a,b2)=>(b2.start||b2.t||0)-(a.start||a.t||0));
+  const activeCmd=(ui.devRunSel&&window.RUNS[ui.devRunSel])?ui.devRunSel:(LASTD&&window.RUNS[LASTD]?LASTD:(runs[0]?runs[0].cmd:""));
+  const activeRun=activeCmd?window.RUNS[activeCmd]:null;
   return`
   <div class="g k" style="margin-bottom:10px">
     <div class="c kpi-card hl-a">
@@ -692,12 +753,27 @@ dev:()=>{
         <h4 style="margin:0 0 6px;font:700 11px var(--mono);text-transform:uppercase;color:var(--a);letter-spacing:.6px">Development Scripts</h4>
         <div style="display:flex;flex-direction:column;gap:4px">
           ${Object.entries(scripts).map(([name,cmd])=>`<div class="fl" style="justify-content:space-between;background:var(--bg);padding:4px 8px;border-radius:6px;border:1px solid var(--l)">
-            <div><b class="mono" style="font-size:11.5px">${e(name)}</b>: <code class="m">${e(cmd)}</code></div>
-            <button class="cmd sm" data-exec="${e(cmd)}" style="padding:2px 8px">${ic("play")}run</button>
+            <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b class="mono" style="font-size:11.5px">${e(name)}</b>: <code class="m">${e(cmd)}</code></div>
+            ${EB("run",cmd)}
           </div>`).join("")}
         </div>
       </div>`:''}
     </div>
+  </div>
+
+  <div class="c hl" style="margin-bottom:10px" data-k="dev-runner">
+    <h3>${ic("terminal")}Headless Command Runner &amp; Output<span class="sp"></span>${pCmds.length?`<button class="gh2 sm" data-act="runall">${ic("play")}run build → test → lint</button>`:""}</h3>
+    <div class="btns" style="margin-bottom:8px">
+      ${pCmds.map(([L,c])=>EB(L,c)).join("")}
+      <button class="cmd" data-exec="${e((C.tm||"trackmark")+" check")}">${ic("check")}tm check</button>
+      <button class="cmd" data-exec="git status -sb">${ic("git")}git status</button>
+    </div>
+    <div class="bar2" style="margin-bottom:8px">
+      <input type="text" data-ui="devCmd" data-k="dev-cmd-in" placeholder="Run allowed project, git, or TrackMark command…" value="${e(ui.devCmd||"")}" aria-label="headless command input" style="flex:1;min-width:220px">
+      <button type="button" class="pri" data-act="dev-run">${ic("play")}Run</button>
+    </div>
+    ${runs.length?`<div class="lv" style="margin-bottom:8px">${runs.slice(0,8).map(r=>`<button type="button" class="chip lvb ${r.cmd===activeCmd?"on":""}" data-act="dev-sel" data-cmd="${e(r.cmd)}" title="${e(r.cmd)}"><span class="dot ${r.state==="running"?"on":""}"></span><code>${e(r.cmd)}</code><span class="m">${r.state==="running"?"running":fmt(r.ms||0)}</span></button>`).join("")}</div>`:""}
+    ${activeRun?termView(activeRun):'<div class="tw"><div class="tb"><span class="d" style="background:#ff6b6b"></span><span class="d" style="background:#f5cf6b"></span><span class="d" style="background:#6ee7a0"></span><span style="margin-left:6px">TrackMark · headless runner</span><span class="sp"></span><span class="st idle">idle</span></div><pre class="tx"><span class="dm">Click a Build/Test/Script button or enter an allowed command above. Output streams here without opening a terminal tab.</span></pre></div>'}
   </div>
 
   <div class="c hl">
@@ -781,20 +857,64 @@ return`<div class="c hl"><h3>${ic("git")}Repository</h3><p style="margin:2px 0 8
 <div class="c" style="margin-top:10px"><h3>${ic("git")}Commit graph · ${(G.graph||[]).length} commits · all branches</h3>${ggraph()}</div>
 <div class="g two" style="margin-top:10px"><div class="c"><h3>${ic("plan")}Tags &amp; releases</h3>${G.unreleased&&G.unreleased.n?`<div class="unrel"><b>${G.unreleased.n}</b> unreleased commit${G.unreleased.n===1?"":"s"} since <b>${e(G.unreleased.tag)}</b></div>`:""}${tg.map((t,i)=>`<div class="rel" data-k="rl${e(t.n)}"><span class="v">${ic("plan")}${e(t.n)}${i===0?'<span class="chip ok">latest</span>':""}</span><span class="m mono">${e(t.d)}</span><span class="chip">${t.since} commits</span><div class="s">${e(t.s)} · <code>${e(t.h)}</code></div></div>`).join("")||'<span class="m">no tags yet — tag a release to see it here</span>'}</div>
 <div class="c"><h3>${ic("git")}Hotspots · most changed</h3>${(G.churn||[]).slice(0,10).map(([f,a,dl,k])=>{const i=f.lastIndexOf("/");return`<div class="hot" data-k="ch${e(f)}" title="${e(f)}"><span class="f"><b>${e(f.slice(i+1))}</b><i>${e(i>=0?f.slice(0,i):"")}</i></span><span class="pl">+${a}</span><span class="mi">−${dl}</span><span class="chip">${k}×</span><span class="bar" style="height:6px"><i class="bg-ok" style="width:${100*a/mxh}%"></i><i class="bg-b" style="width:${100*dl/mxh}%"></i></span></div>`}).join("")||'<span class="m">no changes in window</span>'}</div>
-<div class="c"><h3>${ic("git")}Pull requests &amp; CI<span class="sp"></span><button class="gh2" data-act="forge">${ic("refresh")}${F?"refresh":"load"}</button></h3>${!F?'<span class="m">Uses the GitHub CLI (<code>gh</code>) when installed and logged in.</span>':!F.ok?`<div class="warnb c" style="padding:8px 10px">${e(F.why)}</div>`:(F.prs.map(p=>`<div class="pr" data-k="pr${p.n}"><span><b class="a">#${p.n}</b> ${e(p.t)}</span><span class="chip s-${p.ci==="passing"?"done":p.ci==="failing"?"blocked":p.ci==="pending"?"wip":"info"}">${p.ci==="passing"?"✓":p.ci==="failing"?"✕":"●"} ${p.ci}</span><span class="s"><span class="pill">${e(p.b)}</span>${p.draft?'<span class="pill tg">draft</span>':""}</span></div>`).join("")||'<span class="m">no open pull requests</span>')}</div></div>`},
-files:()=>{const ex=C.exclude||[],parts=(ui.tmroot||"").split("/").filter(Boolean),crumbs=`<button class="gh2" data-act="tmroot" data-p="">${ic("files")}root</button>${parts.map((x,i)=>`<button class="gh2" data-act="tmroot" data-p="${e(parts.slice(0,i+1).join("/"))}">${e(x)}</button>`).join("")}`,
+<div class="c"><h3>${ic("git")}Pull requests<span class="sp"></span><button class="gh2" data-act="forge">${ic("refresh")}${F?"refresh":"load"}</button></h3>${!F?'<span class="m">Uses the GitHub CLI (<code>gh</code>) when installed and logged in. Local CI workflows are read offline.</span>':!F.ok?`<div class="warnb c" style="padding:8px 10px">${e(F.why)}</div>`:(F.prs.map(p=>`<div class="pr" data-k="pr${p.n}"><span><b class="a">#${p.n}</b> ${e(p.t)}</span><span class="chip s-${p.ci==="passing"?"done":p.ci==="failing"?"blocked":p.ci==="pending"?"wip":"info"}">${p.ci==="passing"?"ok":p.ci==="failing"?"x":p.ci==="pending"?"~":"?"} ${p.ci}</span><span class="s"><span class="pill">${e(p.b)}</span>${p.draft?'<span class="pill tg">draft</span>':""}</span></div>`).join("")||'<span class="m">no open pull requests</span>')}</div>
+<div class="c"><h3>${ic("terminal")}CI/CD history &amp; failures${F&&F.ci?`<span class="sp"></span><span class="chip">${F.ci.summary.total} runs</span>`:""}</h3>${!F?'<span class="m">Load pull requests and CI runs to see history and failure analysis. Workflow definitions found locally will be listed too.</span>':(()=>{const CIF=F.ci;if(!CIF)return '<span class="m">No CI data available.</span>';const cmap={success:"ok",failure:"blocked",cancelled:"blocked",pending:"wip",skipped:"m",neutral:"m"},wf=CIF.workflows||[],cf=CIF.configured||[],an=CIF.analysis||{},rs=CIF.runs||[];return `<div class="bar2" style="margin-bottom:8px"><span class="chip">${CIF.summary.passed} passed</span><span class="chip">${CIF.summary.failed} failed</span>${CIF.summary.pending?`<span class="chip s-wip">${CIF.summary.pending} pending</span>`:""}<span class="chip">${CIF.summary.success_rate==null?"no runs":CIF.summary.success_rate+"% success"}</span>${an.flaky&&an.flaky.length?`<span class="chip s-blocked">${an.flaky.length} flaky</span>`:""}${an.repeated_failures&&an.repeated_failures.length?`<span class="chip s-blocked">${an.repeated_failures.length} streak</span>`:""}</div>
+${(an.hints||[]).length?`<div class="warnb c" style="padding:8px 10px;margin-bottom:8px"><b>Failure analysis</b><ul style="margin:4px 0 0 16px;padding:0">${an.hints.map(h=>`<li>${e(h)}</li>`).join("")}</ul></div>`:""}
+${an.failing_checks&&an.failing_checks.length?`<div class="lv" style="margin-bottom:8px"><b>Failing PR checks</b> ${an.failing_checks.map(c=>`<a class="chip s-blocked" href="${e(c.url||"#")}" target="_blank" rel="noopener">#${e(c.pr)} ${e(c.check)}</a>`).join(" ")}</div>`:""}
+${wf.length?`<div style="margin-bottom:8px">${wf.map(w=>`<div class="fl" style="align-items:center;gap:8px;padding:5px 0"><span class="chip s-${cmap[w.last_conclusion]||"m"}">${e(w.last_conclusion)}</span><b>${e(w.name)}</b><span class="m">${w.passed}/${w.passed+w.failed} passed${w.pending?" / "+w.pending+" pending":""}${w.avg_duration_s!=null?" / avg "+w.avg_duration_s+"s":""}${w.failure_streak?` / <span class="w">${w.failure_streak} failed in a row</span>`:""}${w.flaky?' / <span class="w">flaky</span>':""}</span>${w.last_url?`<a class="m" href="${e(w.last_url)}" target="_blank" rel="noopener">open</a>`:""}</div>`).join("")}</div>`:'<span class="m">No workflow runs in the current history.</span>'}
+${(an.by_branch||[]).some(b=>b.failed)?`<div class="m" style="font-size:11.5px;margin-bottom:8px">Failures by branch: ${an.by_branch.filter(b=>b.failed).map(b=>`<span class="pill">${e(b.branch)} ${b.failed}/${b.total}</span>`).join(" ")}</div>`:""}
+${rs.length?`<div class="m" style="font-size:11.5px;margin-bottom:4px"><b>Recent runs</b></div><div style="max-height:210px;overflow:auto">${rs.slice(0,15).map(r=>`<div class="gr" style="grid-template-columns:auto 1fr auto"><span class="chip s-${cmap[r.conclusion]||"m"}">${e(r.conclusion)}</span><span>${r.url?`<a href="${e(r.url)}" target="_blank" rel="noopener">${e(r.workflow)}</a>`:e(r.workflow)} <span class="m">${e(r.branch)}${r.event?" / "+e(r.event):""}${r.title?" / "+e(r.title):""}</span></span><span class="m mono">${e((r.started||"").slice(0,16).replace("T"," "))}</span></div>`).join("")}</div>`:""}
+${cf.length?`<details style="margin-top:8px"><summary class="m" style="cursor:pointer;font-size:11.5px">${cf.length} workflow definition${cf.length===1?"":"s"} found locally${(an.unrun_workflows||[]).length?` / not in recent runs: ${e(an.unrun_workflows.join(", "))}`:""}</summary>${cf.map(w=>`<div class="c" style="margin-top:6px;padding:8px 10px"><b>${e(w.name)}</b> <code class="m">${e(w.file)}</code>${w.triggers&&w.triggers.length?`<div class="m" style="font-size:11.5px">Triggers: ${e(w.triggers.join(", "))}</div>`:""}${w.jobs&&w.jobs.length?`<div class="m" style="font-size:11.5px">Jobs: ${w.jobs.map(e).join(", ")}</div>`:""}${w.commands&&w.commands.length?`<div class="m mono" style="font-size:11px;margin-top:3px">${w.commands.slice(0,5).map(c=>`<div>$ ${e(c)}</div>`).join("")}</div>`:""}</div>`).join("")}</details>`:""}`})()}</div></div>`},
+files:()=>{const ex=C.exclude||[],fv=ui.filesView==="tree"?"tree":"treemap",parts=(ui.tmroot||"").split("/").filter(Boolean),crumbs=`<button class="gh2" data-act="tmroot" data-p="">${ic("files")}root</button>${parts.map((x,i)=>`<button class="gh2" data-act="tmroot" data-p="${e(parts.slice(0,i+1).join("/"))}">${e(x)}</button>`).join("")}`,
 tree=(nd,dp,pa="")=>[...(nd.children||[])].sort((a,b2)=>(!!b2.children-!!a.children)||b2.size-a.size).slice(0,400).map(c=>{const p=(pa+"/"+c.name).replace(/^\//,"");return c.children?`<details data-k="d${e(p)}" class="tr"><summary><span class="cv">▸</span>${ic("folder","fo")}<span>${e(c.name)}</span><span class="sp"></span><span class="m mono">${hs(c.size)}</span><button class="xb" data-act="exclude" data-p="${e(p)}/" title="exclude from TrackMark" aria-label="exclude ${e(p)}">${ic("x")}</button></summary><div class="in">${dp<8?tree(c,dp+1,p):""}</div></details>`:`<div class="fl" data-k="f${e(p)}">${ic("file","","color:"+(ftype(c.name,p,c.size).c))}<span${c.agg?' class="m"':""}>${e(c.name)}</span><span class="sp"></span><span class="m mono">${hs(c.size)}</span>${c.agg?"":`<button class="xb" data-act="exclude" data-p="${e(p)}" title="exclude from TrackMark" aria-label="exclude ${e(p)}">${ic("x")}</button>`}</div>`}).join("");
-return!window.FILES?'<div class="c m">Scanning project…</div>':`<div class="c hl"><h3>${ic("files")}Size treemap · ${hs(FILES.size)}<span class="sp"></span><select data-ui="tmc" aria-label="colour by"><option value="type"${ui.tmc==="type"?" selected":""}>colour by file type</option><option value="lang"${ui.tmc==="lang"?" selected":""}>colour by language</option><option value="dir"${ui.tmc==="dir"?" selected":""}>colour by folder</option></select><button class="gh2" data-act="rescan">${ic("refresh")}rescan</button></h3><div class="bar2">${crumbs}<span class="m" style="font-size:11px">click a folder label to zoom · click a tile to inspect</span></div><div id="tm" data-hold class="tm"></div><div class="leg" id="tmleg" data-hold></div><div class="m mono" id="tminfo" data-hold style="margin-top:6px;min-height:20px">hover a tile</div></div>
-${ex.length?`<div class="c"><h3>Excluded from TrackMark</h3><div class="lv">${ex.map(x=>`<span class="chip">${e(x)}<button class="xb" style="opacity:1" data-act="unexclude" data-p="${e(x)}" aria-label="remove exclusion ${e(x)}">${ic("x")}</button></span>`).join("")}</div><span class="m">Hidden from the tree, treemap and map. Agents can still read these if you ask them to.</span></div>`:""}
-<div class="c"><h3>${ic("folder")}File tree</h3>${tree(FILES,0)}</div>`},
-map:()=>{const g=window.GRAPH,M=g&&g.meta;let h=`<div class="c hl"><h3>${ic("map")}Dependency map${g?" · "+g.nodes.length+" files · "+g.edges.length+" links":" · loading…"}</h3>${M?`<div class="m" style="margin-bottom:8px;font-size:11.5px">Built by <b>${e(M.by)}</b> ${ago(M.generated.replace("T"," "))} in ${M.seconds}s${M.overrides?" · with agent/user overrides":""} · the browser only draws this prepared file ${window.MAPBUSY?'<span class="chip s-wip">rebuilding…</span>':""}</div>`:""}<div class="bar2"><input type="search" data-ui="mq" placeholder="find file…" value="${e(ui.mq)}" aria-label="find file"><select data-ui="mlevel" aria-label="level">${[["auto","auto level"],["dir","folders"],["file","files"]].map(([v,l])=>`<option value="${v}"${v===ui.mlevel?" selected":""}>${l}</option>`).join("")}</select><select data-ui="ml" aria-label="layout">${[["preset","precomputed"],["cose","force (≤200)"],["concentric","concentric"],["breadthfirst","tree"],["grid","grid"]].map(([v,l])=>`<option value="${v}"${v===ui.ml?" selected":""}>${l}</option>`).join("")}</select><label class="m ck"><input type="checkbox" data-ui="miso"${ui.miso?" checked":""}> isolated</label><label class="m ck"><input type="checkbox" data-ui="mlab"${ui.mlab?" checked":""}> labels</label>${ui.mfocus?`<button class="gh2" data-act="unfocus">${ic("x")}${e(ui.mfocus)}</button>`:""}<span class="sp"></span><button class="gh2" data-act="fit">${ic("search")}fit</button><button class="gh2" data-act="maprebuild">${ic("refresh")}rebuild</button></div><div id="cy" data-hold class="cy"></div><div class="m mono" id="cyinfo" data-hold style="margin-top:6px">…</div></div>`;
-if(g){const fi={},fo={};g.edges.forEach(([a,b2])=>{fo[a]=(fo[a]||0)+1;fi[b2]=(fi[b2]||0)+1});const top=o=>Object.entries(o).sort((x,y)=>y[1]-x[1]).slice(0,6).map(([k,v])=>`<div class="fl" data-k="h${e(k)}"><span>${e(k)}</span><span class="sp"></span><b class="mono">${v}</b></div>`).join("")||'<span class="m">none</span>',lst=(a,f)=>a.length?a.slice(0,6).map(f).join(""):'<span class="ok">none ✓</span>';
-h+=`<div class="g two" style="margin-top:10px"><div class="c"><h3>Most imported (fan-in)</h3>${top(fi)}</div><div class="c"><h3>Imports the most (fan-out)</h3>${top(fo)}</div>
-<div class="c ${(g.cycles||[]).length?"warnb":""}"><h3>Import cycles · ${(g.cycles||[]).length}</h3>${lst(g.cycles||[],(c,i)=>`<div class="fl" data-k="cy${i}"><span>${c.length} files: ${c.slice(0,3).map(e).join(" → ")}${c.length>3?" …":""}</span></div>`)}</div>
-<div class="c ${(g.violations||[]).length?"warnb":""}"><h3>Architecture rule violations · ${(g.violations||[]).length}</h3>${lst(g.violations||[],([a,b2,w2],i)=>`<div class="fl" data-k="vi${i}"><span>${e(a)} → ${e(b2)}</span><span class="sp"></span><span class="m">${e(w2)}</span></div>`)}</div>
-<div class="c"><h3>Orphans (dead-code candidates) · ${(g.orphans||[]).length}</h3>${lst(g.orphans||[],(o,i)=>`<div class="fl" data-k="or${i}"><span>${e(o)}</span></div>`)}</div>
-<div class="c"><h3>Languages</h3>${g.langs.map(l=>`<span class="chip" style="border-color:${PAL[g.langs.indexOf(l)%PAL.length]}">${e(l)}</span> `).join("")}</div></div>`}return h},
-terminal:()=>C.terminal_mode==="off"?`<div class="c hl"><h3>${ic("terminal")}Terminal is off</h3><p class="m" style="margin:0 0 8px">Interactive web shells are disabled by default for localhost security. Start TrackMark with <code>tm serve --terminal</code> for a session shell, or enable the read-only activity stream in <b>Settings → Dashboard</b>.</p></div>`:"",
+return !window.FILES?'<div class="c m">Scanning project.</div>':`<div class="fbar"><div class="seg" role="group" aria-label="files view">${[["treemap","Treemap"],["tree","File tree"]].map(([v,l])=>`<button type="button" class="${fv===v?"on":""}" data-act="files-view" data-v="${v}">${l}</button>`).join("")}</div><span class="m" style="font-size:11.5px">${e(ui.tmroot||"project root")} · ${hs(FILES.size)} · ${((FILES.children||[]).length)} top-level items</span></div>
+<div class="fpane">
+${fv==="treemap"?`<div class="c hl"><h3>${ic("files")}Size treemap · ${hs(FILES.size)}<span class="sp"></span><select data-ui="tmc" aria-label="colour by"><option value="type"${ui.tmc==="type"?" selected":""}>colour by file type</option><option value="lang"${ui.tmc==="lang"?" selected":""}>colour by language</option><option value="dir"${ui.tmc==="dir"?" selected":""}>colour by folder</option></select><button class="gh2" data-act="rescan">${ic("refresh")}rescan</button></h3><div class="bar2">${crumbs}<span class="m" style="font-size:11px">click a folder label to zoom · click a tile to inspect</span></div><div id="tm" data-hold class="tm"></div><div class="leg" id="tmleg" data-hold></div><div class="m mono" id="tminfo" data-hold style="margin-top:6px;min-height:20px">hover a tile</div></div>`
+:`<div class="c"><h3>${ic("folder")}File tree<span class="sp"></span><button class="gh2" data-act="rescan">${ic("refresh")}rescan</button></h3>${tree(FILES,0)}</div>`}
+</div>
+${ex.length?`<div class="c" style="margin-top:10px"><h3>Excluded from TrackMark</h3><div class="lv">${ex.map(x=>`<span class="chip">${e(x)}<button class="xb" style="opacity:1" data-act="unexclude" data-p="${e(x)}" aria-label="remove exclusion ${e(x)}">${ic("x")}</button></span>`).join("")}</div><span class="m">Hidden from the tree, treemap and map. Agents can still read these if you ask them to.</span></div>`:""}`},
+map:()=>{const g=window.GRAPH,M=g&&g.meta,A=(g&&g.analysis)||{},SM=A.summary||{},mv=ui.mapView||"graph",sev=ui.mapSev||"all";
+const kpis=g?`<div class="g k" style="margin-bottom:10px">
+  <div class="c kpi-card hl-a"><div class="kpi-head"><span class="title">${ic("map")}Codebase Graph</span><span class="chip ok">${e(A.engine||"native")}</span></div><div class="kpi-val-row"><div><div class="kpi-num">${g.nodes.length}<small>files</small></div><div class="m" style="font-size:11px">${g.edges.length} dependency links</div></div></div><div class="kpi-foot"><span class="m">${(g.cycles||[]).length} cycles · ${(g.violations||[]).length} violations</span></div></div>
+  <div class="c kpi-card hl-w"><div class="kpi-head"><span class="title">${ic("warn")}Attack Surface</span><span class="chip">${SM.entrypoints||0} entry</span></div><div class="kpi-val-row"><div><div class="kpi-num">${SM.sinks||0}<small>sinks</small></div><div class="m" style="font-size:11px">${SM.entrypoints||0} HTTP/CLI entrypoints</div></div></div><div class="kpi-foot"><span class="m">${SM.constraints||0} input constraints</span></div></div>
+  <div class="c kpi-card ${(SM.findings_high||0)?"hl-b":"hl-ok"}"><div class="kpi-head"><span class="title">${ic("tickets")}Findings</span><span class="chip ${(SM.findings_high||0)?"s-blocked":"ok"}">${SM.findings_high||0} high</span></div><div class="kpi-val-row"><div><div class="kpi-num">${SM.findings||0}<small>total</small></div><div class="m" style="font-size:11px">${SM.findings_medium||0} med · ${SM.findings_low||0} low</div></div></div><div class="kpi-foot"><span class="m">${SM.broad_exceptions||0} broad/silent exceptions</span></div></div>
+  <div class="c kpi-card hl-a"><div class="kpi-head"><span class="title">${ic("box")}Evidence &amp; Artifacts</span><span class="chip">${SM.snapshots||0} snaps</span></div><div class="kpi-val-row"><div><div class="kpi-num">${SM.external_evidence||0}<small>links</small></div><div class="m" style="font-size:11px">${SM.compiled_artifacts||0} compiled artifacts</div></div></div><div class="kpi-foot"><span class="m">${A.trailmark_cli?"trailmark CLI detected":(A.trailofbits_file?"imported "+A.trailofbits_file:"native static + AST")}</span></div></div>
+</div>`:"";
+const subnav=`<div class="sub" style="margin-bottom:10px">${[["graph","Dependency Graph"],["surface","Attack Surface & Guards"],["findings","Findings & Evidence"],["snapshots","Snapshots & Diff"]].map(([k,l])=>`<button type="button" class="${mv===k?"on":""}" data-act="map-view" data-v="${k}">${l}</button>`).join("")}<span class="sp"></span><button class="gh2 sm" data-act="maprebuild">${ic("refresh")}Rebuild analysis</button></div>`;
+let h=kpis+subnav;
+if(mv==="graph"){
+  h+=`<div class="c hl"><h3>${ic("map")}Codebase Dependency Map${g?" · "+g.nodes.length+" files · "+g.edges.length+" links":" · loading…"}</h3>${M?`<div class="m" style="margin-bottom:8px;font-size:11.5px">Built by <b>${e(M.by)}</b> ${ago(M.generated.replace("T"," "))} in ${M.seconds}s${M.overrides?" · with agent/user overrides":""}${M.trailofbits?" · Trail of Bits enriched":""} ${window.MAPBUSY?'<span class="chip s-wip">rebuilding…</span>':""}</div>`:""}<div class="bar2"><input type="search" data-ui="mq" placeholder="find file…" value="${e(ui.mq)}" aria-label="find file"><select data-ui="mlevel" aria-label="level">${[["auto","auto level"],["dir","folders"],["file","files"]].map(([v,l])=>`<option value="${v}"${v===ui.mlevel?" selected":""}>${l}</option>`).join("")}</select><select data-ui="ml" aria-label="layout">${[["preset","precomputed"],["cose","force (≤200)"],["concentric","concentric"],["breadthfirst","tree"],["grid","grid"]].map(([v,l])=>`<option value="${v}"${v===ui.ml?" selected":""}>${l}</option>`).join("")}</select><label class="m ck"><input type="checkbox" data-ui="miso"${ui.miso?" checked":""}> isolated</label><label class="m ck"><input type="checkbox" data-ui="mlab"${ui.mlab?" checked":""}> labels</label>${ui.mfocus?`<button class="gh2" data-act="unfocus">${ic("x")}${e(ui.mfocus)}</button>`:""}<span class="sp"></span><button class="gh2" data-act="fit">${ic("search")}fit</button></div><div id="cy" data-hold class="cy"></div><div class="m mono" id="cyinfo" data-hold style="margin-top:6px">…</div></div>`;
+  if(g){const fi={},fo={};g.edges.forEach(([a,b2])=>{fo[a]=(fo[a]||0)+1;fi[b2]=(fi[b2]||0)+1});const top=o=>Object.entries(o).sort((x,y)=>y[1]-x[1]).slice(0,6).map(([k,v])=>`<div class="fl" data-k="h${e(k)}"><span>${e(k)}</span><span class="sp"></span><b class="mono">${v}</b></div>`).join("")||'<span class="m">none</span>',lst=(a,f)=>a.length?a.slice(0,6).map(f).join(""):'<span class="ok">none ✓</span>';
+  h+=`<div class="g two" style="margin-top:10px"><div class="c"><h3>Most imported (fan-in)</h3>${top(fi)}</div><div class="c"><h3>Imports the most (fan-out)</h3>${top(fo)}</div>
+  <div class="c ${(g.cycles||[]).length?"warnb":""}"><h3>Import cycles · ${(g.cycles||[]).length}</h3>${lst(g.cycles||[],(c,i)=>`<div class="fl" data-k="cy${i}"><span>${c.length} files: ${c.slice(0,3).map(e).join(" → ")}${c.length>3?" …":""}</span></div>`)}</div>
+  <div class="c ${(g.violations||[]).length?"warnb":""}"><h3>Architecture rule violations · ${(g.violations||[]).length}</h3>${lst(g.violations||[],([a,b2,w2],i)=>`<div class="fl" data-k="vi${i}"><span>${e(a)} → ${e(b2)}</span><span class="sp"></span><span class="m">${e(w2)}</span></div>`)}</div>
+  <div class="c"><h3>Orphans (dead-code candidates) · ${(g.orphans||[]).length}</h3>${lst(g.orphans||[],(o,i)=>`<div class="fl" data-k="or${i}"><span>${e(o)}</span></div>`)}</div>
+  <div class="c"><h3>Languages</h3>${g.langs.map(l=>`<span class="chip" style="border-color:${PAL[g.langs.indexOf(l)%PAL.length]}">${e(l)}</span> `).join("")}</div></div>`}
+}else if(mv==="surface"){
+  const surf=A.attack_surface||{},ep=surf.entrypoints||[],sk=surf.sinks||[],ic2=A.input_constraints||[],ex=A.exceptions||{};
+  h+=`<div class="g two" style="margin-bottom:10px">
+    <div class="c hl"><h3>${ic("play")}Entrypoints (${ep.length})</h3><div style="max-height:280px;overflow:auto">${ep.map(x=>`<div class="fl"><span class="chip">${e(x.kind)}</span><code class="mono">${e(x.file)}:${x.line}</code><span class="m" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e(x.symbol)}</span></div>`).join("")||'<span class="m">No HTTP or CLI entrypoints detected.</span>'}</div></div>
+    <div class="c hl"><h3>${ic("warn")}Execution &amp; I/O Sinks (${sk.length})</h3><div style="max-height:280px;overflow:auto">${sk.map(x=>`<div class="fl"><span class="chip ${x.severity==="high"?"s-blocked":x.severity==="medium"?"s-at-risk":"m"}">${e(x.severity)}</span><span class="chip">${e(x.kind)}</span><code class="mono">${e(x.file)}:${x.line}</code><span class="m" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e(x.pattern)}</span></div>`).join("")||'<span class="ok">No sinks detected ✓</span>'}</div></div>
+  </div>
+  <div class="g two">
+    <div class="c"><h3>Input Constraints &amp; Validation (${ic2.length})</h3><div style="max-height:260px;overflow:auto">${ic2.slice(0,60).map(x=>`<div class="fl"><span class="chip ok">${e(x.kind)}</span><code class="mono">${e(x.file)}:${x.line}</code><span class="m" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e(x.detail)}</span></div>`).join("")||'<span class="m">No explicit constraint guards matched.</span>'}</div></div>
+    <div class="c"><h3>Exception Flows (${ex.total||0} try blocks · ${(ex.broad_or_silent||[]).length} broad/silent)</h3><div style="max-height:260px;overflow:auto">${(ex.broad_or_silent||[]).map(x=>`<div class="fl"><span class="chip s-at-risk">${e(x.kind)}</span><code class="mono">${e(x.file)}:${x.line}</code><span class="m">${e(x.detail)}</span></div>`).join("")||'<span class="ok">No bare or silent exception handlers ✓</span>'}</div></div>
+  </div>`;
+}else if(mv==="findings"){
+  const fl=(A.findings||[]).filter(f=>sev==="all"||f.severity===sev),ev=A.external_evidence||[],cp=A.compiled||[];
+  h+=`<div class="c hl" style="margin-bottom:10px"><h3>${ic("tickets")}Codebase &amp; Security Findings (${fl.length})<span class="sp"></span><div class="seg">${[["all","All"],["high","High"],["medium","Medium"],["low","Low"]].map(([k,l])=>`<button type="button" class="${sev===k?"on":""}" data-act="map-sev" data-v="${k}">${l}</button>`).join("")}</div></h3>
+  <div style="max-height:320px;overflow:auto">${fl.map(f=>`<div class="fl" style="align-items:flex-start;padding:6px 4px"><span class="chip ${f.severity==="high"?"s-blocked":f.severity==="medium"?"s-at-risk":"m"}">${e(f.severity)}</span><code class="mono">${e(f.id)}</code><span class="chip">${e(f.category)}</span><div style="flex:1;min-width:180px"><div><b>${e(f.title)}</b></div><div class="m mono" style="font-size:11px">${e(f.detail)}</div></div><span class="chip">${e(f.source)}</span></div>`).join("")||'<span class="ok">No findings in this filter ✓</span>'}</div></div>
+  <div class="g two">
+    <div class="c"><h3>External Evidence Connections (${ev.length})</h3>${ev.map(x=>`<div class="fl"><span class="chip">${e(x.kind)}</span><b>${e(x.label)}</b><span class="sp"></span><span class="m mono">${e((x.links||[]).slice(0,3).join(", "))}</span></div>`).join("")||'<span class="m">Add external links or notes in <code>.tm/map.overrides.json</code> or import <code>.tm/trailofbits.json</code>.</span>'}</div>
+    <div class="c"><h3>Compiled &amp; Binary Artifacts (${cp.length})</h3><div style="max-height:220px;overflow:auto">${cp.map(x=>`<div class="fl"><span class="chip mono">${e(x.ext)}</span><code class="mono" style="flex:1;overflow:hidden;text-overflow:ellipsis">${e(x.path)}</code><span class="m mono">${hs(x.size)} · ${e(x.sha256)}</span></div>`).join("")||'<span class="m">No compiled artifacts found in workspace.</span>'}</div></div>
+  </div>`;
+}else if(mv==="snapshots"){
+  const sn=A.snapshots||[],df=A.diff;
+  h+=`${df?`<div class="c hl" style="margin-bottom:10px"><h3>${ic("git")}Diff vs Previous Snapshot (${e(df.prev_at)})</h3><div class="lv"><span class="chip">files ${df.files_delta>=0?"+":""}${df.files_delta}</span><span class="chip">edges ${df.edges_delta>=0?"+":""}${df.edges_delta}</span><span class="chip">findings ${df.findings_delta>=0?"+":""}${df.findings_delta}</span><span class="chip">entrypoints ${df.entrypoints_delta>=0?"+":""}${df.entrypoints_delta}</span><span class="chip">sinks ${df.sinks_delta>=0?"+":""}${df.sinks_delta}</span></div>${(df.added_files||[]).length?`<div class="m" style="margin-top:6px"><b>Added:</b> ${df.added_files.map(x=>`<code>${e(x)}</code>`).join(" ")}</div>`:""}${(df.removed_files||[]).length?`<div class="m" style="margin-top:4px"><b>Removed:</b> ${df.removed_files.map(x=>`<code>${e(x)}</code>`).join(" ")}</div>`:""}</div>`:""}
+  <div class="c"><h3>${ic("log")}Analysis Snapshots (${sn.length})</h3>${sn.map((s,i)=>`<div class="fl"><span class="chip ${i===0?"ok":"m"}">${i===0?"latest":"#"+(sn.length-i)}</span><code class="mono">${e(s.at)}</code><span class="m">${s.files} files · ${s.edges} edges · ${s.entrypoints} entrypoints · ${s.sinks} sinks · ${s.findings} findings</span></div>`).join("")||'<span class="m">No snapshots recorded yet. Click Rebuild analysis to capture one.</span>'}</div>`;
+}
+return h},
+terminal:()=>C.terminal_mode==="off"?`<div class="c hl"><h3>${ic("terminal")}Terminal is off</h3><p class="m" style="margin:0 0 8px">Terminal sessions are off for this project. Enable interactive shells or the read-only activity stream in <b>Settings → Dashboard</b>; the change applies immediately.</p></div>`:"",
 settings:()=>{const ST=window.STACK,sv=x=>`<table>${x.stacks.map(r=>`<tr data-k="sk${e(r.lang)}"><td><b>${e(r.lang)}</b></td><td class="m">${e(r.wanted||"—")}</td><td>${r.installed?e(r.installed):'<span class="m">not found</span>'}</td><td>${r.installed?(r.ok?'<span class="chip s-done">ok</span>':'<span class="chip s-at-risk">older</span>'):'<span class="chip s-blocked">missing</span>'}</td></tr>`).join("")||'<tr><td class="m">no manifest detected</td></tr>'}</table>${(x.tools&&x.tools.length)?`<div style="margin-top:8px">${x.tools.map(t=>`<span class="chip ${t.installed?"s-done":"s-at-risk"}">${e(t.name)} ${e(t.version||(t.installed?"ok":"missing"))}</span>`).join(" ")}</div>`:''}`,tmc=C.tm,
 cheat=(c,dsc)=>`<div class="cheat"><code>${e(c)}</code><button class="gh2" data-copy="${e(c)}" aria-label="copy command">${ic("copy")}</button><div class="d">${dsc}</div></div>`,
 th=window.THEMEEFF||ui.theme,
@@ -805,18 +925,41 @@ scope:()=>{const ex=C.exclude||[],top=(window.FILES&&FILES.children)||[],tot=(wi
 <label data-k="lbl-cfg-exclude">Exclusion patterns — one per line (folder, file, or glob like <code>*.log</code>)<textarea data-k="cfg-exclude" data-cfg="exclude" rows="4" placeholder="prompts/&#10;scratch/&#10;*.log">${e(ex.join("\n"))}</textarea></label><div style="display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:14px"><span class="m" id="saved" data-hold></span><button class="gh2" data-act="discard-scope">Discard</button><button class="pri" data-act="save">Save exclusions</button></div></div>
 <div class="c"><h3>Top-level folders &amp; files</h3>${top.length?[...top].sort((a,b2)=>b2.size-a.size).slice(0,40).map(c=>{const p=c.name+(c.children?"/":""),x=ex.some(y=>y.replace(/\/$/,"")===c.name);return`<div class="fl" data-k="sc${e(c.name)}" style="padding:4px 6px">${ic(c.children?"folder":"file","",c.children?"color:var(--w)":"")}<span style="min-width:180px">${e(c.name)}</span><span class="bar" style="flex:1;height:6px"><i class="bg-a" style="width:${100*c.size/tot}%"></i></span><span class="m mono" style="min-width:70px;text-align:right">${hs(c.size)}</span><button class="gh2" data-act="${x?"unexclude":"exclude"}" data-p="${e(x?c.name+(c.children?"/":""):p)}">${x?"include":"exclude"}</button></div>`}).join(""):'<span class="m">scanning…</span>'}</div>`},
 dashboard:()=>`<div class="c hl" data-k="cfg-dash-box"><h3>${ic("settings")}Dashboard</h3><div class="g two"><label data-k="lbl-cfg-gd">Commit window (days)<input data-k="cfg-git_days" type="number" data-cfg="git_days" value="${C.git_days}"></label><label data-k="lbl-cfg-pl">Plan file<input data-k="cfg-plan" value="${e(C.plan)}" disabled></label><label data-k="lbl-cfg-tm">Max terminal sessions<input data-k="cfg-term_max" type="number" min="1" max="12" data-cfg="term_max" value="${C.term_max}"></label><label data-k="lbl-cfg-ti">Terminal idle timeout (min)<input data-k="cfg-term_idle_min" type="number" min="1" data-cfg="term_idle_min" value="${C.term_idle_min}"></label>
+<label data-k="lbl-cfg-prec">Task precision<select data-k="cfg-precision" data-cfg="precision">${[["concise","concise"],["standard","standard"],["detailed","detailed"]].map(([v,l])=>`<option value="${v}"${(C.precision||"standard")===v?" selected":""}>${l}</option>`).join("")}</select></label>
+<label data-k="lbl-cfg-prog">Progress gate<select data-k="cfg-progress" data-cfg="progress">${[["evidence","evidence-backed"],["strict","strict verification"],["lightweight","lightweight"]].map(([v,l])=>`<option value="${v}"${(C.progress||"evidence")===v?" selected":""}>${l}</option>`).join("")}</select></label>
+<label data-k="lbl-cfg-wh">Work hours / day<input data-k="cfg-work_hours" type="number" min="1" max="24" data-cfg="work_hours" value="${C.work_hours||6}"></label>
+<label data-k="lbl-cfg-sc">Task scopes (comma-separated)<input data-k="cfg-scopes" data-cfg="scopes" value="${e((C.scopes||[]).join(", "))}" placeholder="feature, security, tests, perf, docs"></label>
 <label data-k="lbl-cfg-rl" style="grid-column:1/-1">Architecture rules — JSON list, checked by <code>doctor</code> and shown on the map<textarea data-k="cfg-rules" data-cfg="rules" rows="2" placeholder='[{"from":"ui/*","to":"db/*","why":"UI must not touch the DB"}]'>${e(JSON.stringify(C.rules||[]))}</textarea></label><label data-k="lbl-cfg-tmode">Terminal<select data-k="cfg-terminal_mode" data-cfg="terminal_mode"><option value="rw"${(C.terminal_mode||"rw")==="rw"?" selected":""}>interactive shell + activity log</option><option value="ro"${C.terminal_mode==="ro"?" selected":""}>read-only activity log</option><option value="off"${C.terminal_mode==="off"?" selected":""}>off</option></select></label></div><div style="display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:14px"><span class="m" id="saved" data-hold></span><button class="gh2" data-act="discard-cfg">Discard</button><button class="pri" data-act="save">Save</button></div></div>
+<div class="c" style="margin-top:10px"><h3>${ic("play")}Direct Startup Launcher</h3><p class="m" style="margin:0 0 8px;font-size:11.5px">Launch or attach to this project's dashboard directly without searching <code>.tm/</code> files.</p>${cheat(tmc+" open","open or start this project dashboard")}${cheat("tm open "+e(S.name),"launch by registered project name")}</div>
 <div class="c" style="border:1px solid color-mix(in srgb,var(--b) 35%,var(--l));border-left:3px solid var(--b);margin-top:14px"><h3 style="color:var(--b);margin:0 0 6px">${ic("warn")}Danger Zone</h3><div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px"><div><div style="font-weight:600;color:var(--t)">Delete Project Dashboard</div><div class="m" style="font-size:11.5px;margin-top:2px">Permanently remove the <code>.tm</code> dashboard directory and unregister <b>${e(S.name)}</b> from the Projects Hub. Your codebase and git history remain intact.</div></div><button type="button" class="gh2" style="color:var(--b);border-color:color-mix(in srgb,var(--b) 45%,var(--l));white-space:nowrap" data-act="delete-dashboard">${ic("x")}Delete Dashboard</button></div></div>`,
+commits:()=>{const cr=C.commit_rules||{},en=cr.enabled!==false,mods=cr.modules||["past_tense","no_process","specific","length","surface","body"],hk=(S.hooks||{}).commit_msg||false;
+const allMods=[["past_tense","Past-tense subject","Subject starts with a past-tense verb; default merge/revert wording rejected."],["no_process","No process vocabulary","Rejects words like plan, task, phase, agent, ticket and vague filler."],["specific","Specific subject","At least 12 characters and three words."],["length","Subject length limit","Subject must stay within max_subject characters."],["surface","Clean subject surface","Capital first letter, no trailing period, no feat:/fix: prefix, no emoji."],["body","Body formatting","Blank line before body, 72-char wrap, past-tense bullets."]];
+return `<div class="c hl"><h3>${ic("git")}Modular Commit Rules</h3><p class="m" style="margin:0 0 10px;font-size:11.5px">Configure commit-message validation shared across <code>tm commit-check</code>, the git hook, and dashboard commits.</p>
+<div class="g two"><label class="m ck"><input type="checkbox" id="cr-enabled"${en?" checked":""}> Enable commit message rules</label><label>Max subject length<input type="number" id="cr-max" min="30" max="160" value="${cr.max_subject||72}"></label></div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;margin-top:10px">${allMods.map(([id,lbl,dsc])=>`<label class="c" style="padding:8px 10px;margin:0;cursor:pointer;display:flex;gap:8px;align-items:flex-start"><input type="checkbox" data-crmod="${id}"${mods.includes(id)?" checked":""}><div><b>${e(lbl)}</b><div class="m" style="font-size:11px">${e(dsc)}</div></div></label>`).join("")}</div>
+<label style="margin-top:10px;display:block">Additional banned words (comma-separated)<input type="text" id="cr-banned" value="${e((cr.banned||[]).join(", "))}" placeholder="internal, secret, wip"></label>
+<div style="display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:12px"><span class="m" id="cr-saved" data-hold></span><button type="button" class="pri" data-act="save-commits">Save commit rules</button></div></div>
+<div class="c"><h3>${ic("check")}Git commit-msg Hook</h3><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="chip ${hk?"ok":"m"}">${hk?"installed":"not installed"}</span><span class="m" style="flex:1">Enforces active commit rules automatically on <code>git commit</code>.</span>${hk?`<button type="button" class="gh2" data-act="hook-off">Remove hook</button>`:`<button type="button" class="pri" data-act="hook-on">Install hook</button>`}</div></div>`},
+agents:()=>{const CAT=S.agentCatalog||{agents:[],departments:[]},DP=CAT.departments||[],AG=CAT.agents||[],use=S.agents||{},sc={active:"ok",paused:"w",retired:"m"},av=C.agent_voice||{tone:"direct",voice:"concise",personality:"pragmatic"};
+return `<div class="c hl"><h3>${ic("settings")}Agent Tone, Voice &amp; Personality</h3><div class="g two" style="grid-template-columns:repeat(3,minmax(0,1fr))"><label>Tone<select id="av-tone">${[["direct","direct"],["analytical","analytical"],["collaborative","collaborative"],["formal","formal"]].map(([v,l])=>`<option value="${v}"${av.tone===v?" selected":""}>${l}</option>`).join("")}</select></label><label>Voice<select id="av-voice">${[["concise","concise"],["detailed","detailed"],["teaching","teaching"]].map(([v,l])=>`<option value="${v}"${av.voice===v?" selected":""}>${l}</option>`).join("")}</select></label><label>Personality<select id="av-personality">${[["pragmatic","pragmatic"],["rigorous","rigorous"],["skeptical","skeptical"],["creative","creative"]].map(([v,l])=>`<option value="${v}"${av.personality===v?" selected":""}>${l}</option>`).join("")}</select></label></div><div style="display:flex;justify-content:flex-end;margin-top:10px"><button type="button" class="pri" data-act="save-voice">Save voice &amp; tone</button></div></div>
+<div class="c hl"><h3>${ic("projects")}Agent catalog<span class="sp"></span><button class="gh2" data-act="dept-add">${ic("plus")}Department</button><button class="pri" data-act="agent-add">${ic("plus")}Agent identity</button></h3>
+<p class="m" style="margin:0 0 10px;font-size:11.5px">Configurable fictional identities grouped by department. Only work context is stored — name, role, department, status, focus and notes; gender metadata is never collected or inferred. Use an identity id with <code>tm ... --agent &lt;id&gt;</code>.</p>
+<div class="bar2" style="margin-bottom:8px"><span class="chip">${AG.length} agents</span><span class="chip">${DP.length} departments</span><span class="sp"></span><button class="gh2 sm" data-act="agents-reset">${ic("refresh")}Reset defaults</button></div>
+<div class="g two" style="gap:10px">${DP.map(d=>{const n=AG.filter(a=>a.department===d.id).length;return `<div class="c" style="padding:10px 12px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>${e(d.name)}</b><code>${e(d.id)}</code><span class="chip">${n} agent${n===1?"":"s"}</span><span class="sp"></span><button class="gh2 sm" data-act="dept-edit" data-id="${e(d.id)}">Edit</button><button class="gh2 sm" data-act="dept-del" data-id="${e(d.id)}" aria-label="remove department ${e(d.name)}">${ic("x")}</button></div><div class="m" style="font-size:11.5px;margin-top:3px">${e(d.description)||"No description yet."}</div></div>`}).join("")||'<span class="m">No departments yet.</span>'}</div></div>
+<div class="c"><h3>${ic("cpu")}Identities<span class="sp"></span><span class="m" style="font-size:11px;font-weight:400">${AG.length} configured</span></h3>
+${AG.length?AG.map(a=>{const dn=(DP.find(d=>d.id===a.department)||{}).name||a.department||"Unassigned",n=use[a.id]||use[a.name]||a.usage||0;return `<div class="fl" style="align-items:flex-start;gap:10px;padding:8px 4px"><div style="min-width:170px"><b>${e(a.name)}</b> <span class="m mono" style="font-size:11px">${e(a.id)}</span><div class="m" style="font-size:11.5px">${e(a.role)} · ${e(dn)}</div></div><div style="flex:1;min-width:180px"><div style="font-size:12px">${e(a.focus)||'<span class="m">No focus noted.</span>'}</div>${a.notes?`<div class="m" style="font-size:11.5px;margin-top:2px">${e(a.notes)}</div>`:""}</div><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="chip ${sc[a.status]||"m"}">${e(a.status)}</span><span class="chip" title="log entries by this identity">${n} log${n===1?"":"s"}</span><button class="gh2 sm" data-copy="tm set P1.02 '~' --agent ${e(a.id)}" title="copy a command using this identity">${ic("copy")}</button><button class="gh2 sm" data-act="agent-edit" data-id="${e(a.id)}">Edit</button><button class="gh2 sm" data-act="agent-del" data-id="${e(a.id)}" aria-label="remove identity ${e(a.name)}">${ic("x")}</button></div></div>`}).join(""):'<span class="m">No identities configured — add one or reset defaults.</span>'}</div>`},
 help:()=>`<div class="c hl"><h3>${ic("settings")}Keyboard</h3>${[["Ctrl K","command palette"],["1 – 9","switch tab"],["/","focus search"],["t","cycle theme"]].map(([k,x])=>`<div class="kb"><code>${k}</code><span class="m">${x}</span></div>`).join("")}</div>
 <div class="c"><h3>Agent cheat-sheet</h3>${cheat(tmc+" context --since-handoff --budget","token-lean session primer with measured token budget")}${cheat(tmc+" next 3","ready tasks (dependencies met)")}${cheat(tmc+" claim ID --agent NAME --ttl 2h","claim a task lease so parallel agents don't collide")}${cheat(tmc+" set ID '~' --agent NAME --note \"plan\"","start a task")}${cheat(tmc+" set ID x --run --files a.py --agent NAME","finish: runs tests, writes SHA-256 evidence receipt")}${cheat(tmc+" add P1 \"Verb + artifact + check\" --after P1.01 --est 2h","new task (origin: agent)")}${cheat(tmc+" ticket add \"Issue\" --priority P1 --category security","open a triage ticket (bug/error/security/perf/ops)")}${cheat(tmc+" log --level warn --detail @.tm/docs/LOG_ENTRY.md \"note\"","log with level and expandable detail")}${cheat(tmc+" ingest","turn the filled .tm/docs templates into plan data")}${cheat(tmc+" archive","archive completed phases out of PLAN.md")}${cheat(tmc+" check --strict","CI gate: sync + lint + fresh evidence verification")}${cheat(tmc+" export --json","export full state JSON (api_version 1.0)")}${cheat(tmc+" doctor","verify the whole setup")}</div>
 <div class="c"><h3>How TrackMark labels things</h3><div class="kb"><code>P1</code><span class="m">phase ID · <code>P1.02</code> task ID · <code>L-0042</code> log ID — permanent, never reused</span></div><div class="lv" style="margin-top:6px">${OR.map(k=>`<span class="chip o-${k}">${k}</span>`).join("")}<span class="m">origin: <b>initial</b> from the template · <b>user</b> added in the dashboard · <b>agent</b> added by an AI/CLI · <b>import</b> created by ingest/seed from documents</span></div><div class="lv" style="margin-top:8px">${["info","ok","warn","error"].map(k=>`<span class="chip s-${k}">${ic(lvI[k])}${k}</span>`).join("")}<span class="m">log levels</span></div></div>`}[ui.ss]();
-return`<div class="sub">${[["profile","Profile & stack"],["appearance","Appearance"],["scope","Scope & exclusions"],["dashboard","Dashboard"],["help","Shortcuts & tips"]].map(([k,l])=>`<button data-ss="${k}" class="${k===ui.ss?"on":""}">${l}</button>`).join("")}</div>${body}`}};
-const ORDER=["overview","tasks","tickets","plan","dev","log","git","files","map","terminal","settings"];window.TABS=ORDER;
+return`<div class="sub">${[["profile","Profile & stack"],["appearance","Appearance"],["scope","Scope & exclusions"],["commits","Commit rules"],["dashboard","Dashboard"],["agents","Agents & departments"],["help","Shortcuts & tips"]].map(([k,l])=>`<button data-ss="${k}" class="${k===ui.ss?"on":""}">${l}</button>`).join("")}</div>${body}`}};
+const ORDER=["overview","tasks","tickets","plan","dev","git","map","settings"];window.TABS=ORDER;
 const isHub=ui.tab==="projects",pjs=window.PROJECTS||[],showPjs=pjs.slice(0,5),remPjs=pjs.length-showPjs.length;
 const hdr=isHub?`<header><div class="brand-box"><span class="tm-brand" data-act="hub" title="Projects Hub">${LOGO(22,20)}<span>track<b style="color:var(--a)">mark</b></span></span><span class="brand-sep">/</span><span class="proj-hub-tag">Projects Hub</span></div><button class="chip live-chip" data-act="toggle-clock" title="Click to toggle: Live Clock (HH:MM:SS) ↔ Sync Age" aria-label="clock mode"><span class="dot${ui.live?" on":""}"></span><span id="hdr-clock-txt">${hdrClockTxt()}</span></button><span class="sp"></span><button class="gh2" data-act="pal" aria-label="open command palette">${ic("search")}Ctrl K</button></header>`
 :`<header><div class="brand-box"><span class="tm-brand" data-act="hub" title="Projects Hub">${LOGO(22,20)}<span>track<b style="color:var(--a)">mark</b></span></span><span class="brand-sep">/</span><div class="proj-select-wrap"><button class="proj-btn" data-act="toggle-proj" title="Switch project or view all"><b>${e(S.name)}</b> <span class="m">▾</span></button><div class="proj-pop ${ui.projMenu?'':'hide'}"><div class="proj-pop-head">Projects (${pjs.length})</div><div class="proj-pop-list">${showPjs.map(p=>`<div class="proj-pop-item ${p.path===S.path||p.is_current?'cur':''}" data-switch="${e(p.path)}"><div style="display:flex;align-items:center;justify-content:space-between;width:100%"><b>${e(p.name)}</b>${p.running&&p.port?`<span class="chip ok" style="font-size:9.5px;padding:0 5px">:${p.port}</span>`:''}</div><span>${e(p.path)}</span></div>`).join("")}</div><div class="proj-pop-foot" style="display:flex;gap:6px"><button class="gh2 sm" data-act="hub" style="flex:1;justify-content:center">${ic("projects")}All Projects${remPjs>0?` (${pjs.length})`:''}</button><button class="gh2 sm" data-act="delete-dashboard" title="Delete current project dashboard" style="color:var(--b);border-color:color-mix(in srgb,var(--b) 30%,var(--l))">${ic("x")}</button></div></div></div></div>${G.ok?`<span class="chip">${ic("git")}${e(G.branch)}${G.dirty?" *":""}</span>`:""}<button class="chip live-chip" data-act="toggle-clock" title="Click to toggle: Live Clock (HH:MM:SS) ↔ Sync Age" aria-label="clock mode"><span class="dot${ui.live?" on":""}"></span><span id="hdr-clock-txt">${hdrClockTxt()}</span></button><span class="sp"></span><button class="gh2" data-act="hub" title="All Projects Hub">${ic("projects")}Projects</button><button class="gh2" data-act="pal" aria-label="open command palette">${ic("search")}Ctrl K</button></header>`;
-const nav=isHub?'':`<nav role="tablist">${ORDER.map((k,i)=>`<button role="tab" aria-selected="${k===ui.tab}" data-tab="${k}" title="key ${i+1}" class="${k===ui.tab?"on":""}">${ic(k)}${k}${k==="tasks"&&w?`<small class="w">${w}</small>`:k==="overview"&&b?`<small class="b">${b}</small>`:k==="tickets"&&tk_breached?`<small class="b">${tk_breached} breached</small>`:k==="tickets"&&tk_open?`<small class="w">${tk_open}</small>`:k==="log"&&lc.error?`<small class="b">${lc.error}</small>`:""}</button>`).join("")}</nav>`;
-return`${hdr}${S.snap?`<div class="c warn" role="status">${ic("log")}Viewing the plan as of <b>${e(S.snap.h)}</b> · ${e(S.snap.d.slice(0,10))} — ${e(S.snap.s)} <button class="gh2" data-act="snap-off">back to now</button></div>`:""}${S.warn.length?`<div class="c warn" role="alert">${S.warn.map(e).join("<br>")}</div>`:""}${nav}${(tabs[ui.tab]||tabs.overview)()}`};
+const nav=isHub?'':`<nav role="tablist">${ORDER.map((k,i)=>`<button role="tab" aria-selected="${k===ui.tab}" data-tab="${k}" title="key ${i+1}" class="${k===ui.tab?"on":""}">${ic(k)}${k==="map"?"codebase":k}${k==="tasks"&&w?`<small class="w">${w}</small>`:k==="overview"&&b?`<small class="b">${b}</small>`:k==="tickets"&&tk_breached?`<small class="b">${tk_breached} breached</small>`:k==="tickets"&&tk_open?`<small class="w">${tk_open}</small>`:k==="log"&&lc.error?`<small class="b">${lc.error}</small>`:""}</button>`).join("")}</nav>`;
+const dock=`<footer class="dock" id="dock" role="status" aria-label="Status dock"><span class="dock-panels">${[["terminal","Terminal"],["logs","Logs"],["files","Files"]].map(([k,l])=>`<button class="dock-b dock-p${ui.panel===k?" on":""}" data-act="panel" data-panel="${k}" aria-pressed="${ui.panel===k}">${ic(k)}${l}</button>`).join("")}</span><span class="dock-i" title="Estimated tokens in the loaded dashboard state">${ic("log")}<b id="dock-tok">~${fmtTok(stateTok())}</b> tok state</span><span class="dock-i" id="dock-res" title="Server process, host and browser resource indicators">${resTxt()}</span><span class="sp"></span><button class="dock-b" data-act="dock-calendar" title="Open calendar">${ic("plan")}<span id="dock-date">${dateStr()}</span></button><button class="dock-b" data-act="toggle-clock" title="Toggle live clock / sync age"><span class="dot${ui.live?" on":""}"></span><span id="dock-clock">${hdrClockTxt()}</span></button></footer>`;
+TABS_VIEW=tabs;
+return`${hdr}${S.snap?`<div class="c warn" role="status">${ic("log")}Viewing the plan as of <b>${e(S.snap.h)}</b> · ${e(S.snap.d.slice(0,10))} — ${e(S.snap.s)} <button class="gh2" data-act="snap-off">back to now</button></div>`:""}${S.warn.length?`<div class="c warn" role="alert">${S.warn.map(e).join("<br>")}</div>`:""}${nav}${(tabs[ui.tab]||tabs.overview)()}${dock}`};
 
 const $=s=>document.querySelector(s),TOKEN=(document.querySelector("meta[name=tm-token]")||{}).content||"",TERMINAL_TOKEN=(document.querySelector("meta[name=tm-terminal-token]")||{}).content||"";
 const e=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])),cd=s=>e(s).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>");
@@ -828,11 +971,18 @@ dur=(a,b)=>{const x=ts(a),y=ts(b);if(!x||!y)return"";const m=Math.max(0,(y-x)/6e
 const curTimeStr=()=>{const n=new Date();return String(n.getHours()).padStart(2,"0")+":"+String(n.getMinutes()).padStart(2,"0")+":"+String(n.getSeconds()).padStart(2,"0")};
 const hdrClockTxt=()=>{
   const isSync=(ui.clockMode==="sync"),prefix=ui.live?"live":"offline";
-  if(isSync){if(!S||!S.updated)return prefix;return prefix+" · synced "+ago(S.updated,true)}
-  return prefix+" · "+curTimeStr();
+  if(isSync){if(!S||!S.updated)return prefix;return prefix+" \u00b7 synced "+ago(S.updated,true)}
+  return prefix+" \u00b7 "+curTimeStr();
 };
+const dateStr=()=>{const n=new Date(),dow=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],mon=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];return dow[n.getDay()]+" "+mon[n.getMonth()]+" "+n.getDate()+" "+n.getFullYear()};
+const fmtTok=n=>n>=1e6?(n/1e6).toFixed(1)+"M":n>=1000?(n/1000).toFixed(1)+"k":String(n||0);
+const stateTok=()=>{try{return Math.ceil(JSON.stringify(S||{}).length/4)}catch(e){return 0}};
+const heapMb=()=>{try{const m=performance.memory;return m&&m.usedJSHeapSize?Math.round(m.usedJSHeapSize/1048576):null}catch(e){return null}};
+function resTxt(){const r=window.RES||{},p=[];if(r.memory_mb!=null)p.push("RAM "+r.memory_mb+" MB");if(r.cpu_pct!=null)p.push("CPU "+r.cpu_pct+"%");if(r.threads!=null)p.push(r.threads+" thr");if(r.disk_free_gb!=null)p.push("disk "+r.disk_free_gb+" GB");const h=heapMb();if(h!=null)p.push("JS "+h+" MB");return p.length?e(p.join(" \u00b7 ")):'<span class="m">resources \u2026</span>'}
 function tickRealtime(){
   const hTxt=$("#hdr-clock-txt");if(hTxt)hTxt.textContent=hdrClockTxt();
+  const dClk=$("#dock-clock");if(dClk)dClk.textContent=hdrClockTxt();
+  const dDate=$("#dock-date");if(dDate)dDate.textContent=dateStr();
   document.querySelectorAll("[data-live-elapsed]").forEach(el=>{const t=el.dataset.liveElapsed;if(t)el.textContent=liveElapsed(t)});
   document.querySelectorAll("[data-live-ago]").forEach(el=>{const t=el.dataset.liveAgo;if(t)el.textContent=(el.dataset.livePrefix||"")+ago(t)});
   document.querySelectorAll("[data-live-cmd]").forEach(el=>{const cmd=el.dataset.liveCmd,r=window.RUNS&&window.RUNS[cmd];if(r&&r.state==="running"&&r.start)el.textContent=fmt(Date.now()-r.start)});
@@ -861,8 +1011,8 @@ let m;if(m=l.match(/^(#{1,4})\s+(.*)/)){h+=`<h${m[1].length+2}>${cd(m[2])}</h${m
 if(/^\s*([-*+]|\d+\.)\s+/.test(l)){const ol=/^\s*\d+\./.test(l),it=[];while(i<L.length&&/^\s*([-*+]|\d+\.)\s+/.test(L[i]))it.push(L[i++].replace(/^\s*([-*+]|\d+\.)\s+/,""));h+=`<${ol?"ol":"ul"}>${it.map(x=>{const c=x.match(/^\[([ xX])\]\s+(.*)/);return`<li>${c?`<span class="cb ${c[1]===" "?"":"on"}">${c[1]===" "?"○":"●"}</span> ${cd(c[2])}`:cd(x)}</li>`}).join("")}</${ol?"ol":"ul"}>`;continue}
 if(/^>\s?/.test(l)){const q=[];while(i<L.length&&/^>\s?/.test(L[i]))q.push(L[i++].replace(/^>\s?/,""));h+=`<blockquote>${cd(q.join(" "))}</blockquote>`;continue}
 if(!l.trim()){i++;continue}const p=[];while(i<L.length&&L[i].trim()&&!/^(#{1,4}\s|```|\s*([-*+]|\d+\.)\s|>|\s*\|)/.test(L[i]))p.push(L[i++]);if(!p.length)p.push(L[i++]);h+=`<p>${cd(p.join(" "))}</p>`}return h}
-window.RUNS={};window.LOGD={};window.LX=new Set();window.THEMEEFF="light";let LASTP="",LASTG="",SNAP=null,S=null,ui={tab:"overview",logView:"logs",ticketView:"tickets",clockMode:"local",pq:"",projMenu:false,q:"",f:"all",hide:false,theme:"light",accent:0,live:false,sort:"id",fo:"",la:"",ll:"",lq:"",mq:"",ml:"preset",miso:false,mlab:true,mlevel:"auto",mfocus:"",tmc:"type",tmroot:"",ss:"profile",cm:"",nb:"",ntag:"",bs:"",nt:"",ne:"",na:"",pi:"",pt:"",px:"",pe:"",addph:"",addat:"",addphase:false,hr:"52",doc:"",tq:"",tf:"all",tp:"all",addticket:false,nt_title:"",nt_prio:"P2",nt_sla:"",nt_task:"",depq:"",depCat:"all",depType:"all",docRaw:false};
-try{Object.assign(ui,JSON.parse(localStorage.getItem("tm-ui")||"{}"),{live:false})}catch(x){};window.ui=ui;
+window.RUNS={};window.LOGD={};window.LX=new Set();window.THEMEEFF="light";let LASTP="",LASTG="",LASTD="",SNAP=null,S=null,TABS_VIEW=null,ui={tab:"overview",logView:"logs",panel:"",panelH:320,filesView:"treemap",ticketView:"tickets",clockMode:"local",pq:"",projMenu:false,q:"",f:"all",hide:false,theme:"light",accent:0,live:false,sort:"id",fo:"",la:"",ll:"",lq:"",mq:"",ml:"preset",miso:false,mlab:true,mlevel:"auto",mfocus:"",mapView:"graph",mapSev:"all",tmc:"type",tmroot:"",ss:"profile",cm:"",nb:"",ntag:"",bs:"",nt:"",ne:"",na:"",pi:"",pt:"",px:"",pe:"",addph:"",addat:"",addphase:false,hr:"52",doc:"",tq:"",tf:"all",tp:"all",triageGroup:"all",ticketSel:"",addticket:false,nt_title:"",nt_prio:"P2",nt_sla:"",nt_task:"",nt_desc:"",nt_scope:"",nt_rationale:"",nt_reporter:"",nt_repro:"",depq:"",depCat:"all",depType:"all",devCmd:"",devRunSel:"",docRaw:false};
+try{Object.assign(ui,JSON.parse(localStorage.getItem("tm-ui")||"{}"),{live:false})}catch(x){};if(["log","files","terminal"].includes(ui.tab)){ui.panel=ui.tab==="log"?"logs":ui.tab;ui.tab="overview"}window.ui=ui;
 const getProjSlug=()=>{
   try {
     const params = new URLSearchParams(location.search);
@@ -886,7 +1036,7 @@ function syncTabFromPath(){
 syncTabFromPath();
 addEventListener("popstate",()=>{syncTabFromPath();if(window.setupEvents)setupEvents();sync();save();paint()});
 window.setDoc=function(v){ui.doc=v;save();paint()};
-window.setLogView=function(v){ui.logView=v;save();paint()};
+window.setLogView=function(v){ui.logView=v;ui.panel="logs";save();paint()};
 window.setTicketView=function(v){ui.ticketView=v;save();paint()};
 const save=()=>{try{localStorage.setItem("tm-ui",JSON.stringify({...ui,live:false}))}catch(x){}};
 function kids(a,b){const map={};[...a.childNodes].forEach(n=>{const k=n.dataset&&n.dataset.k;if(k)map[k]=n});const nw=[...b.childNodes];
@@ -901,7 +1051,7 @@ function toast(m){$("#toast").textContent=m;clearTimeout(window.__tt);window.__t
 function hot(h){const d=new DOMParser().parseFromString(h,"text/html"),css=d.getElementById("css"),v=d.getElementById("view").textContent;if(css.textContent!==$("#css").textContent)$("#css").textContent=css.textContent;
 if(false){}if(d.getElementById("core").textContent!==$("#core").textContent){location.reload();return}morph(document.body,d.body);paint()}
 /* ---- command runner + terminal-style console */
-const rs=c=>(window.RUNS[c]||{}).state||"idle",setLast=c=>{if(c.startsWith("git "))LASTG=c;else LASTP=c};
+const rs=c=>(window.RUNS[c]||{}).state||"idle",setLast=c=>{if(c.startsWith("git "))LASTG=c;else LASTP=c;LASTD=c};
 const EB=(l,c,i="play")=>{const s=rs(c),r=window.RUNS[c];return`<button class="cmd ${s}" data-exec="${e(c)}" title="${e(c)}  (shift-click: run in a terminal tab)">${s==="running"?'<i class="spin"></i>':s==="passed"?ic("ok"):s==="failed"?ic("x"):ic(i)}${e(l)}${s==="running"&&r&&r.start?` <small class="mono" data-live-cmd="${e(c)}" style="font-size:10px;opacity:.85">${fmt(Date.now()-r.start)}</small>`:""}</button>`};
 function termView(r){const L=r.tail||[];let hid=0;const out=[];L.forEach(l=>{if(/will be replaced by (CRLF|LF)/.test(l))hid++;else out.push(l)});
 const cls=l=>/^\s*(fatal|error)/i.test(l)?"er":/^\s*warn/i.test(l)?"wn":/^hint:/i.test(l)||/^(\+\+\+|---)/.test(l)?"dm":/^\+/.test(l)?"gn":/^-/.test(l)?"er":/^(@@|##|On branch)/.test(l)?"cy":/^\s*[MADRC?!]{1,2}\s/.test(l)?"wn":"";
@@ -910,7 +1060,7 @@ const quip=r.state==="running"?"trailing it…":r.state==="passed"?(L.length===1
 const tfSpan=r.state==="running"?`<span data-live-cmd="${e(r.cmd)}">${fmt(Date.now()-(r.start||Date.now()))}</span> running…`:fmt(r.ms)+" · exit "+(r.code||0);
 return`<div class="tw" data-k="tw"><div class="tb"><span class="d" style="background:#ff6b6b"></span><span class="d" style="background:#f5cf6b"></span><span class="d" style="background:#6ee7a0"></span><span style="margin-left:6px;display:inline-flex;align-items:center">${LOGO(14,13)}TrackMark · ${r.cmd.startsWith("git ")?"git":"shell"}</span><span class="sp"></span><span class="st ${r.state}">${r.state}</span>${r.state==="running"?`<button class="gh2" style="background:#161826;color:#d7d9e6;border-color:#2a2e48" data-stop="${e(r.cmd)}">stop</button>`:""}</div><pre class="tx"><span class="pm">❯</span> ${e(r.cmd)}\n${body||(r.state==="running"?"":'<span class="dm">(no output)</span>')}</pre><div class="tf"><span>${tfSpan}</span><span class="q">${quip}</span></div></div>`}
 const con=k=>{const r=window.RUNS[k==="g"?LASTG:LASTP];return r?termView(r):""};
-async function runExec(cmd){window.RUNS[cmd]={...(window.RUNS[cmd]||{}),cmd,state:"running",start:Date.now(),tail:[],ms:0,code:null};setLast(cmd);paint();const[ok,er]=await api("POST","/api/run",{cmd});if(!ok){delete window.RUNS[cmd];paint();toast(String(er))}}
+async function runExec(cmd){window.RUNS[cmd]={...(window.RUNS[cmd]||{}),cmd,state:"running",start:Date.now(),tail:[],ms:0,code:null};ui.devRunSel=cmd;setLast(cmd);paint();const[ok,er]=await api("POST","/api/run",{cmd});if(!ok){delete window.RUNS[cmd];paint();toast(String(er))}}
 const waitDone=c=>new Promise(res=>{const t=setInterval(()=>{const s=(window.RUNS[c]||{}).state;if(s&&s!=="running"){clearInterval(t);res(s)}},150)});
 async function runAll(cmds){for(const c of cmds){await runExec(c);const s=await waitDone(c);if(s!=="passed"){toast("stopped at "+c+" ("+s+")");break}}}
 /* ---- terminal tab: tabbed sessions */
@@ -928,12 +1078,12 @@ function closeSes(i){const s=SES[i];if(!s)return;if(s.ro)ACT=null;try{s.ws&&s.ws
 function newAct(){if(!window.Terminal||ACT)return;const el=document.createElement("div");el.className="tp";$("#term-in").appendChild(el);const t=new Terminal({fontFamily:'ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace',fontSize:12.5,lineHeight:1.2,cursorBlink:false,disableStdin:true,scrollback:5000,theme:{background:"#0c0d12",foreground:"#e8e9f1",selectionBackground:"#3b3f5c"}}),f=new FitAddon.FitAddon();t.loadAddon(f);t.open(el);
 ACT={t,f,el,name:"activity · read-only",ro:true,seen:{}};SES.push(ACT);t.write("\x1b[38;5;141m⟡ TrackMark activity\x1b[0m \x1b[2m(read-only: commands run from the dashboard stream here)\x1b[0m\r\n");Object.values(window.RUNS).forEach(actFeed);select(SES.length-1)}
 function actFeed(r){if(!ACT||!r||!r.cmd)return;const sn=ACT.seen[r.cmd]=ACT.seen[r.cmd]&&ACT.seen[r.cmd].t===r.t?ACT.seen[r.cmd]:{t:r.t,n:0,fin:false,head:false},t=ACT.t;if(!sn.head){sn.head=true;t.write("\r\n\x1b[1;35m❯\x1b[0m "+r.cmd+"\r\n")}const L=r.tail||[];L.slice(sn.n).forEach(l=>t.write(l+"\r\n"));sn.n=L.length;if(r.state!=="running"&&!sn.fin){sn.fin=true;t.write((r.state==="passed"?"\x1b[32m✔ passed":"\x1b[31m✖ failed (exit "+r.code+")")+"\x1b[0m \x1b[2m"+fmt(r.ms)+"\x1b[0m\r\n")}}
-function runCmd(c,nt){if((S.config||{}).terminal_mode!=="rw"&&(S.config||{}).terminal_mode!==undefined){toast("the interactive terminal is off — change it in Settings → Dashboard");return}ui.tab="terminal";save();if(nt||!SES.length){HOLD=true;paint();newSes(c,c.split(" ")[0]);HOLD=false}else{paint();const s=SES[cur];if(s&&s.ws.readyState===1){s.ws.send(c+"\r");s.t.focus()}}}
+function runCmd(c,nt){if((S.config||{}).terminal_mode!=="rw"&&(S.config||{}).terminal_mode!==undefined){toast("the interactive terminal is off — change it in Settings → Dashboard");return}ui.panel="terminal";save();if(nt||!SES.length){HOLD=true;paint();newSes(c,c.split(" ")[0]);HOLD=false}else{paint();const s=SES[cur];if(s&&s.ws.readyState===1){s.ws.send(c+"\r");s.t.focus()}}}
 new ResizeObserver(()=>fitCur()).observe($("#term-in"));
 $("#tabs-t").addEventListener("click",x=>{const c=x.target.closest("[data-x]");if(c)return closeSes(+c.dataset.x);const t=x.target.closest("[data-s]");if(t)select(+t.dataset.s);else if(x.target.closest("[data-new]"))newSes()});
 /* ---- files treemap (type-coloured; zoomable; small-tile safe) */
 function drawTree(el){if(!window.d3||!window.FILES)return;el.dataset.mode=ui.tmc+"|"+ui.tmroot;let node=FILES;const base=(ui.tmroot||"").split("/").filter(Boolean);for(const p of base){const c=(node.children||[]).find(x=>x.name===p&&x.children);if(!c)break;node=c}
-const W=el.clientWidth||900,H=420;el._w=W;const r=d3.hierarchy(node).sum(d=>d.children?0:d.size).sort((a,b)=>b.value-a.value);d3.treemap().size([W,H]).paddingInner(1).paddingOuter(2).paddingTop(d=>d.depth===1&&d.children?15:2).round(true)(r);
+const W=el.clientWidth||900,H=el.closest("#bp-files")?Math.max(210,Math.min(380,((ui.panelH||320)-120))):420;el._w=W;const r=d3.hierarchy(node).sum(d=>d.children?0:d.size).sort((a,b)=>b.value-a.value);d3.treemap().size([W,H]).paddingInner(1).paddingOuter(2).paddingTop(d=>d.depth===1&&d.children?15:2).round(true)(r);
 const top=(r.children||[]).map(c=>c.data.name),pth=l=>[...base,...l.ancestors().reverse().slice(1).map(x=>x.data.name)].join("/"),tot={};
 const col=l=>l.data.agg?"#9aa0b4":ui.tmc==="type"?ftype(l.data.name,pth(l),l.value).c:ui.tmc==="lang"?(LC[extOf(l.data.name)]||"#8b90a8"):d3.schemeTableau10[Math.max(0,top.indexOf((l.ancestors().reverse()[1]||l).data.name))%10];
 const leaves=r.leaves().filter(l=>(l.x1-l.x0)*(l.y1-l.y0)>=5);
@@ -983,7 +1133,7 @@ function palItems(){const it=[],pr=(S&&S.profile)||{},ST=window.STACK;(window.TA
 ["git status -sb","git add -A","git log --oneline -15","git diff --stat"].forEach(c=>it.push({l:"Run "+c,i:"git",f:()=>{ui.tab="git";save();runExec(c)}}));
 if(S&&S.config)["doctor","context","check","map"].forEach(c=>it.push({l:"TrackMark "+c,i:"plan",f:()=>{ui.tab="overview";save();runExec(S.config.tm+" "+c)}}));
 ((S&&S.phases)||[]).forEach(p=>p.tasks.forEach(t=>it.push({l:"Task "+t.id+" — "+t.t,i:"tasks",f:()=>{ui.tab="tasks";ui.q=t.id;save();paint()}})));
-it.push({l:"Add a task…",i:"plus",f:()=>{ui.tab="tasks";const p=S.phases[S.phases.length-1];if(p){ui.addph=p.id;ui.addat=""}save();paint()}},{l:"Toggle theme",i:"settings",f:()=>{ui.theme=ui.theme==="dark"?"light":"dark";save();paint()}});return it}
+it.push({l:"Open Terminal panel",i:"terminal",f:()=>{ui.panel="terminal";save();paint()}},{l:"Open Logs panel",i:"log",f:()=>{ui.panel="logs";save();paint()}},{l:"Open Files panel",i:"files",f:()=>{ui.panel="files";save();paint()}},{l:"Add a task…",i:"plus",f:()=>{ui.tab="tasks";const p=S.phases[S.phases.length-1];if(p){ui.addph=p.id;ui.addat=""}save();paint()}},{l:"Toggle theme",i:"settings",f:()=>{ui.theme=ui.theme==="dark"?"light":"dark";save();paint()}});return it}
 function palRender(){const q=$("#pali").value.trim(),all=palItems();palList=(q?all.map(x=>({x,s:score(q,x.l)})).filter(y=>y.s>=0).sort((a,b)=>a.s-b.s).map(y=>y.x):all).slice(0,14);palSel=Math.min(palSel,Math.max(0,palList.length-1));
 $("#pall").innerHTML=palList.map((x,i)=>`<div class="pi${i===palSel?" on":""}" role="option" data-i="${i}">${ic(x.i)}${e(x.l)}</div>`).join("")||'<div class="pi m">no match</div>'}
 function openPal(){$("#pal").hidden=false;$("#pali").value="";palSel=0;palRender();setTimeout(()=>$("#pali").focus(),0)}function closePal(){$("#pal").hidden=true}function palGo(i){const x=palList[i];closePal();if(x)x.f()}
@@ -992,9 +1142,37 @@ $("#pali").addEventListener("keydown",x=>{if(x.key==="Escape")closePal();else if
 addEventListener("keydown",x=>{if((x.ctrlKey||x.metaKey)&&x.key.toLowerCase()==="k"){x.preventDefault();$("#pal").hidden?openPal():closePal()}});
 /* ---- lazy data + after-paint hooks */
 const lazy=(cond,k,flag,url)=>{if(cond&&!window[k]&&!window[flag]){window[flag]=1;fetch(apiProjUrl(url)).then(r=>r.json()).then(j=>{window[k]=j;paint()}).catch(()=>{window[flag]=0})}};
-function after(){const t=ui.tab==="terminal";document.body.classList.toggle("onterm",t);const tmode=(S.config||{}).terminal_mode||"rw";$("#term").style.display=t&&tmode!=="off"?"block":"none";if(t&&tmode!=="off"){if(!SES.length){if(!HOLD){if(tmode==="rw"){newSes();newAct();select(0)}else newAct()}}else fitCur()}
-lazy(ui.tab==="files"||(ui.tab==="settings"&&ui.ss==="scope"),"FILES","__ff","/api/files");lazy(ui.tab==="map","GRAPH","__gf","/api/graph");lazy(ui.tab==="settings"||ui.tab==="overview","STACK","__sf","/api/stack");lazy(ui.tab==="overview","HIST","__hf","/api/history");lazy(ui.tab==="plan"||ui.tab==="tickets"||ui.tab==="log","DOCS","__df","/api/docs");lazy(true,"PROJECTS","__pjf","/api/projects");lazy(ui.tab==="dev"||ui.tab==="settings","DEV","__devf","/api/dev");
-const tm=$("#tm"),cy=$("#cy");if(tm&&window.FILES&&(tm.dataset.mode!==ui.tmc+"|"+ui.tmroot||!tm.childElementCount))drawTree(tm);if(cy&&window.GRAPH)drawMap(cy);charts();document.querySelectorAll(".tx").forEach(p=>p.scrollTop=p.scrollHeight)}
+function renderPanel(){
+  if(!ui.panel||!TABS_VIEW)return;
+  const lw=$("#bp-logs"),fw=$("#bp-files"),ti=$("#term-in"),tt=$("#tabs-t"),tmode=((S.config||{}).terminal_mode||"rw");
+  if(ui.panel==="logs"&&lw){lw.innerHTML=TABS_VIEW.log();}
+  if(ui.panel==="files"&&fw){
+    const sig=JSON.stringify([ui.filesView,ui.tmc,ui.tmroot,(S&&S.config&&S.config.exclude)||[],!!window.FILES,window.FILES&&window.FILES.size]);
+    if(fw.dataset.sig!==sig||!fw.childElementCount){fw.innerHTML=TABS_VIEW.files();fw.dataset.sig=sig;}
+  }
+  if(ui.panel==="terminal"&&tmode==="off"&&ti){
+    if(tt)tt.style.display="none";
+    ti.style.background="var(--bg)";
+    ti.style.padding="12px 14px";
+    ti.innerHTML=TABS_VIEW.terminal();
+  }else if(ui.panel==="terminal"&&tmode!=="off"&&ti){
+    if(tt)tt.style.display="";
+    ti.style.background="";
+    ti.style.padding="";
+  }
+}
+function after(){
+  const bp=$("#bpanel"),open=!!ui.panel,tmode=((S.config||{}).terminal_mode||"rw");
+  if(bp){bp.hidden=!open;bp.style.height=open?((ui.panelH||320)+"px"):"";}
+  document.body.classList.toggle("panel-open",open);
+  if(open)document.body.style.setProperty("--bph",(ui.panelH||320)+"px");else document.body.style.removeProperty("--bph");
+  document.querySelectorAll(".bp-tab").forEach(el=>{const on=open&&el.dataset.panel===ui.panel;el.classList.toggle("on",on);el.setAttribute("aria-selected",on?"true":"false")});
+  document.querySelectorAll(".bp-pane").forEach(el=>{const show=open&&el.dataset.panel===ui.panel;el.classList.toggle("on",show)});
+  const hint=$("#bp-hint");if(hint)hint.textContent=ui.panel==="terminal"&&tmode==="off"?"Interactive terminal is disabled in Settings":ui.panel==="terminal"?"Local shell over loopback only":ui.panel==="logs"?"Activity log, cost ledger and receipts":ui.panel==="files"?"File tree and size treemap":ui.panel?ui.panel:"";
+  if(ui.panel==="terminal"&&tmode!=="off"){if(!SES.length){if(!HOLD){if(tmode==="rw"){newSes();newAct();select(0)}else newAct()}}else setTimeout(fitCur,20)}
+  lazy(ui.panel==="files"||(ui.tab==="settings"&&ui.ss==="scope"),"FILES","__ff","/api/files");lazy(ui.tab==="map","GRAPH","__gf","/api/graph");lazy(ui.tab==="settings"||ui.tab==="overview","STACK","__sf","/api/stack");lazy(ui.tab==="overview","HIST","__hf","/api/history");lazy(ui.panel==="logs"||ui.tab==="plan"||ui.tab==="tickets","DOCS","__df","/api/docs");lazy(true,"PROJECTS","__pjf","/api/projects");lazy(ui.tab==="dev"||ui.tab==="settings","DEV","__devf","/api/dev");
+  renderPanel();
+  const tm=$("#tm"),cy=$("#cy");if(tm&&window.FILES&&(tm.dataset.mode!==ui.tmc+"|"+ui.tmroot||!tm.childElementCount))drawTree(tm);if(cy&&window.GRAPH)drawMap(cy);charts();document.querySelectorAll(".tx").forEach(p=>p.scrollTop=p.scrollHeight)}
 /* ---- date picker modal */
 let DP_MS="",DP_DUE="",DP_SEL="",DP_Y=2026,DP_M=9,DP_CB=null;
 function renderCalendar(year,month,selYmd){
@@ -1145,10 +1323,11 @@ function openDeleteProjectModal(name,path){
 /* ---- events */
 const api=async(m,u,b)=>{const r=await fetch(apiProjUrl(u),{method:m,headers:{"content-type":"application/json","x-tm-token":TOKEN,...(getProjSlug()?{"x-tm-project":getProjSlug()}:{})},body:JSON.stringify(b)});let j={};try{j=await r.json()}catch(x){}return[r.ok,j.error||r.status]},
 show=(id,r)=>{const el=$("#"+id);if(el)el.textContent=r[0]?"saved ✓":"✗ "+r[1]},grab=k=>{const o={};document.querySelectorAll("["+k+"]").forEach(i=>o[i.getAttribute(k)]=i.type==="checkbox"?i.checked:i.value);return o};
+const putCatalog=async(cat,msg)=>{try{const r=await fetch(apiProjUrl("/api/agents"),{method:"PUT",headers:{"content-type":"application/json","x-tm-token":TOKEN,...(getProjSlug()?{"x-tm-project":getProjSlug()}:{})},body:JSON.stringify({catalog:cat||{}})});let j={};try{j=await r.json()}catch(e){}if(r.ok){if(S&&j.catalog)S.agentCatalog=j.catalog;toast(msg||"agent catalog saved");paint()}else toast("✗ "+(j.error||r.status))}catch(e){toast("✗ "+e.message)}};
 const putEx=async list=>{const r=await api("PUT","/api/config",{exclude:list});if(r[0]){window.FILES=window.GRAPH=null;window.__ff=window.__gf=0;const t=$("#tm");if(t)t.innerHTML="";const i=$("#tminfo");if(i)delete i.dataset.pin;toast("exclusions updated — map rebuilding in the background");paint()}else toast("✗ "+r[1])};
-$("#app").addEventListener("click",async x=>{const T=x.target,b=T.closest("[data-act]"),tb=T.closest("[data-tab]"),ss=T.closest("[data-ss]"),cp=T.closest("[data-copy]"),ex=T.closest("[data-exec]"),sp=T.closest("[data-stop]"),ts_=T.closest("[data-ts]"),ins=T.closest("[data-ins]"),sw=T.closest("[data-switch]"),adj=T.closest("[data-adjust-ms]"),edm=T.closest("[data-edit-ms]"),gd=T.closest("[data-goto-doc]");
+const appClick=async x=>{const T=x.target,b=T.closest("[data-act]"),tb=T.closest("[data-tab]"),ss=T.closest("[data-ss]"),cp=T.closest("[data-copy]"),ex=T.closest("[data-exec]"),sp=T.closest("[data-stop]"),ts_=T.closest("[data-ts]"),ins=T.closest("[data-ins]"),sw=T.closest("[data-switch]"),adj=T.closest("[data-adjust-ms]"),edm=T.closest("[data-edit-ms]"),gd=T.closest("[data-goto-doc]");
 if(b&&b.closest("summary"))x.preventDefault();
-if(gd){const doc=gd.dataset.gotoDoc;if(doc==="BLOCKERS.md"){ui.tab="tickets";ui.ticketView="blockers"}else if(doc==="LEDGER.md"){ui.tab="log";ui.logView="ledger"}else{ui.tab="plan";ui.doc=doc}save();return paint()}
+if(gd){const doc=gd.dataset.gotoDoc;if(doc==="BLOCKERS.md"){ui.tab="tickets";ui.ticketView="blockers"}else if(doc==="LEDGER.md"){ui.panel="logs";ui.logView="ledger"}else{ui.tab="plan";ui.doc=doc}save();return paint()}
 if(adj){const[name,delta]=adj.dataset.adjustMs.split("|");toast("Adjusting milestone "+name+"…");const[ok,er]=await api("POST","/api/schedule/adjust",{name,delta_days:+delta});if(ok)toast("Milestone "+name+" shifted "+(+delta>0?"+"+delta:delta)+"d");else toast("✗ "+er);return}
 if(edm){const[name,curDue]=edm.dataset.editMs.split("|");openDatePicker(name,curDue);return}
 if(sw){
@@ -1223,7 +1402,7 @@ if(a==="pick-new-ms-due"){
   return;
 }
 else if(a==="toggle-proj"){ui.projMenu=!ui.projMenu;return paint()}
-else if(a==="toggle-clock"){ui.clockMode=(ui.clockMode==="sync"?"local":"sync");save();const el=$("#hdr-clock-txt");if(el)el.textContent=hdrClockTxt();toast(ui.clockMode==="sync"?"Clock: Sync age":"Clock: Live local time");return}
+else if(a==="toggle-clock"){ui.clockMode=(ui.clockMode==="sync"?"local":"sync");save();const el=$("#hdr-clock-txt");if(el)el.textContent=hdrClockTxt();const dc=$("#dock-clock");if(dc)dc.textContent=hdrClockTxt();toast(ui.clockMode==="sync"?"Clock: Sync age":"Clock: Live local time");return}
 else if(a==="hub"){ui.tab="projects";ui.projMenu=false;if(location.pathname!=="/")history.pushState(null,"","/");save();return paint()}
 else if(a==="delete-dashboard"){
   const pth=S.path||"",name=S.name||"";
@@ -1284,14 +1463,58 @@ else if(a==="addat"){ui.addph=b.dataset.ph;ui.addat="";paint()}
 else if(a==="addtask"){if(!ui.nt.trim())return toast("write the task first");const r=await api("POST","/api/task",{phase:b.dataset.ph,text:ui.nt.trim(),est:ui.ne.trim(),after:ui.na,at:b.dataset.at});if(r[0]){ui.nt=ui.ne=ui.na="";ui.addph=ui.addat="";save();toast("task added to the plan file")}else toast("✗ "+r[1])}
 else if(a==="addphasego"){const r=await api("POST","/api/phase",{id:(ui.pi||b.dataset.id).trim(),title:ui.pt.trim(),exit:ui.px.trim(),est:ui.pe.trim()});if(r[0]){ui.pi=ui.pt=ui.px=ui.pe="";ui.addphase=false;toast("phase added")}else toast("✗ "+r[1])}
 else if(a==="hook-on"){const r=await api("POST","/api/hooks",{action:"install"});toast(r[0]?"commit-message rules enabled":"✗ "+r[1])}
+else if(a==="hook-off"){const r=await api("POST","/api/hooks",{action:"remove"});toast(r[0]?"commit-message hook removed":"✗ "+r[1])}
+else if(a==="save-commits"){
+  const en=$("#cr-enabled")?$("#cr-enabled").checked:true,mx=+($("#cr-max")?$("#cr-max").value:72)||72;
+  const mods=[...document.querySelectorAll("[data-crmod]:checked")].map(x=>x.dataset.crmod);
+  const banned=($("#cr-banned")?$("#cr-banned").value:"").split(",").map(x=>x.trim()).filter(Boolean);
+  const r=await api("PUT","/api/config",{commit_rules:{enabled:en,max_subject:mx,modules:mods,banned}});
+  show("cr-saved",r);
+}
+else if(a==="save-voice"){
+  const tone=$("#av-tone")?$("#av-tone").value:"direct",voice=$("#av-voice")?$("#av-voice").value:"concise",personality=$("#av-personality")?$("#av-personality").value:"pragmatic";
+  const r=await api("PUT","/api/config",{agent_voice:{tone,voice,personality}});
+  toast(r[0]?"Agent voice & tone saved":"✗ "+r[1]);
+}
 else if(a==="prompt"){try{const j=await(await fetch(apiProjUrl("/api/prompt"))).json();await navigator.clipboard.writeText(j.text);toast("planning prompt copied ("+Math.round(j.text.length/1000)+"k characters)")}catch(z){toast("copy failed")}}
 else if(a==="ticket-add"){ui.addticket=true;paint()}
 else if(a==="ticket-add-cancel"){ui.addticket=false;paint()}
+else if(a==="ticket-open"){ui.ticketSel=b.dataset.id||"";save();paint()}
+else if(a==="ticket-close"){ui.ticketSel="";save();paint()}
+else if(a==="triage-group"){ui.triageGroup=b.dataset.v||"all";save();paint()}
 else if(a==="ticket-add-go"){
   const title=(ui.nt_title||"").trim();
   if(!title)return toast("ticket title required");
-  const[ok,er]=await api("POST","/api/ticket",{title,priority:ui.nt_prio||"P2",category:ui.nt_cat||"bug",sla:ui.nt_sla||"",task:ui.nt_task||""});
-  if(ok){ui.addticket=false;ui.nt_title="";ui.nt_cat="bug";ui.nt_sla="";ui.nt_task="";toast("ticket created with SLA target")}else toast("✗ "+er)
+  const[ok,er]=await api("POST","/api/ticket",{title,priority:ui.nt_prio||"P2",category:ui.nt_cat||"bug",sla:ui.nt_sla||"",task:ui.nt_task||"",description:ui.nt_desc||"",scope:ui.nt_scope||"",rationale:ui.nt_rationale||"",reporter:ui.nt_reporter||"",repro:ui.nt_repro||""});
+  if(ok){ui.addticket=false;ui.nt_title="";ui.nt_cat="bug";ui.nt_sla="";ui.nt_task="";ui.nt_desc="";ui.nt_scope="";ui.nt_rationale="";ui.nt_reporter="";ui.nt_repro="";toast("ticket created with SLA target")}else toast("✗ "+er)
+}
+else if(a==="ticket-edit"){
+  const tid=b.dataset.id,t=(S.tickets||[]).find(x=>x.id===tid)||{};const sc=t.scope||{};
+  const res=await openFormModal({
+    title:"Edit Ticket "+tid+" Context",sub:"Capture only what is known — leave unknown fields blank, they remain open.",
+    submitText:"Save ticket",fields:[
+      {name:"description",label:"What happened",type:"textarea",value:t.description||""},
+      {name:"scope",label:"Affected scope (what/which)",value:sc.impact||"",placeholder:"component, flow, environment or users"},
+      {name:"components",label:"Components (comma separated)",value:(sc.components||[]).join(", ")},
+      {name:"files",label:"Affected files (comma separated)",value:(sc.files||[]).join(", "),placeholder:"src/auth.py, tests/test_auth.py"},
+      {name:"rationale",label:"Why it matters / impact rationale",type:"textarea",value:t.rationale||""},
+      {name:"repro",label:"How to reproduce",type:"textarea",value:t.repro||""},
+      {name:"reporter",label:"Reporter (who)",value:t.reporter||""},
+      {name:"awaiting",label:"Waiting on user? (blank/yes/user or note)",value:(t.extra||{}).awaiting||""},
+      {name:"fields",label:"Custom fields (one key=value per line)",type:"textarea",value:Object.entries(t.extra||{}).filter(([k])=>k!=="awaiting").map(([k,v])=>k+"="+v).join("\n")}
+    ]});
+  if(!res)return;
+  const fieldsObj={};String(res.fields||"").split(/\r?\n/).map(s=>s.trim()).filter(Boolean).forEach(s=>{const i=s.indexOf("=");if(i>0)fieldsObj[s.slice(0,i).trim()]=s.slice(i+1).trim()});
+  const awaiting=String(res.awaiting||"").trim();if(awaiting)fieldsObj.awaiting=awaiting;
+  const[ok,er]=await api("POST","/api/ticket/update",{id:tid,description:res.description,scope:res.scope,components:res.components,files:res.files,rationale:res.rationale,repro:res.repro,reporter:res.reporter,fields:fieldsObj});
+  toast(ok?"Ticket "+tid+" context updated":"✗ "+er)
+}
+else if(a==="ticket-comment"){
+  const tid=b.dataset.id;
+  const res=await openFormModal({title:"Comment on "+tid,sub:"Visible in the ticket timeline and audit log",submitText:"Add comment",fields:[{name:"text",label:"Comment",type:"textarea",required:true,placeholder:"Share findings, decisions, or next steps"}]});
+  if(!res||!String(res.text||"").trim())return;
+  const[ok,er]=await api("POST","/api/ticket/comment",{id:tid,text:res.text});
+  toast(ok?"Comment added":"✗ "+er)
 }
 else if(a==="ticket-wip"){
   const tid=b.dataset.id;
@@ -1302,7 +1525,7 @@ else if(a==="ticket-resolve"){
   const tid=b.dataset.id;
   const res=await openFormModal({
     title:"Resolve Ticket "+tid,
-    sub:"Provide verification evidence and optional linked task or commit",
+    sub:"Provide verification evidence; optional root cause, fix and risk become the resolution report",
     submitText:"Resolve Ticket",
     fields:[
       {
@@ -1312,6 +1535,30 @@ else if(a==="ticket-resolve"){
         required:true,
         placeholder:"What was tested / verified? (e.g. Ran test suite; verified zero regressions)",
         hint:"Resolution evidence note is required for audit trail."
+      },
+      {
+        name:"root_cause",
+        label:"Root cause (optional)",
+        type:"text",
+        placeholder:"e.g. Cookie path ignored the base URL prefix"
+      },
+      {
+        name:"fix",
+        label:"Fix applied (optional)",
+        type:"text",
+        placeholder:"e.g. Normalize the cookie path before setting it"
+      },
+      {
+        name:"verification",
+        label:"Verification run (optional)",
+        type:"text",
+        placeholder:"e.g. pytest -q -> 35 passed"
+      },
+      {
+        name:"risk",
+        label:"Residual risk (optional)",
+        type:"text",
+        placeholder:"e.g. None, or follow-up needed"
       },
       {
         name:"task",
@@ -1326,13 +1573,78 @@ else if(a==="ticket-resolve"){
   const note=(res.note||"").trim();
   const task=(res.task||"").trim();
   if(!note)return toast("Resolution evidence note required");
-  const[ok,er]=await api("POST","/api/ticket/resolve",{id:tid,note,task});
+  const[ok,er]=await api("POST","/api/ticket/resolve",{id:tid,note,task,root_cause:res.root_cause||"",fix:res.fix||"",verification:res.verification||"",risk:res.risk||""});
   if(ok)toast("Ticket "+tid+" marked resolved");else toast("✗ "+er)
 }
-else if(a==="pal")openPal()});
-$("#app").addEventListener("input",x=>{const t=x.target,k=t.dataset.ui;if(k){ui[k]=t.type==="checkbox"?t.checked:t.value;save();paint()}});
-$("#app").addEventListener("toggle",x=>{const d=x.target;if(d.classList&&d.classList.contains("lr")){const id=d.dataset.k;if(d.open){window.LX.add(id);loadLog(id);paint()}else window.LX.delete(id)}},true);
-$("#app").addEventListener("mouseover",x=>{const c=x.target.closest(".gh i[data-d]"),i=$("#hminfo");if(c&&i)i.textContent=(+c.dataset.n?c.dataset.n+" commit"+(c.dataset.n==="1"?"":"s"):"no commits")+" · "+c.dataset.d+(c.dataset.s?" · "+c.dataset.s:"")});
+else if(a==="dept-add"){
+  const res=await openFormModal({title:"Add department",sub:"A fictional team grouping for agent identities",submitText:"Add department",fields:[{name:"name",label:"Department name",required:true,placeholder:"e.g. Platform"},{name:"description",label:"Description (optional)",type:"textarea",rows:2,placeholder:"What this department owns"}]});
+  if(!res||!String(res.name||"").trim())return;const CAT=S.agentCatalog||{agents:[],departments:[]};
+  await putCatalog({departments:[...(CAT.departments||[]),{name:res.name,description:res.description||""}],agents:CAT.agents||[]},"Department added")
+}
+else if(a==="dept-edit"){
+  const did=b.dataset.id,CAT=S.agentCatalog||{agents:[],departments:[]},cur=(CAT.departments||[]).find(d=>d.id===did);if(!cur)return;
+  const res=await openFormModal({title:"Edit department "+cur.name,sub:"Rename or describe the department",submitText:"Save department",fields:[{name:"name",label:"Department name",required:true,value:cur.name},{name:"description",label:"Description (optional)",type:"textarea",rows:2,value:cur.description||""}]});
+  if(!res||!String(res.name||"").trim())return;
+  await putCatalog({departments:(CAT.departments||[]).map(d=>d.id===did?{...d,name:res.name,description:res.description||""}:d),agents:CAT.agents||[]},"Department updated")
+}
+else if(a==="dept-del"){
+  const did=b.dataset.id,CAT=S.agentCatalog||{agents:[],departments:[]},cur=(CAT.departments||[]).find(d=>d.id===did);if(!cur)return;
+  const res=await openFormModal({title:"Remove department "+cur.name,sub:"Agents in this department move to Unassigned.",submitText:"Remove department",fields:[]});
+  if(!res)return;
+  await putCatalog({departments:(CAT.departments||[]).filter(d=>d.id!==did),agents:CAT.agents||[]},"Department removed")
+}
+else if(a==="agent-add"||a==="agent-edit"){
+  const CAT=S.agentCatalog||{agents:[],departments:[]},DP=CAT.departments||[],AG=CAT.agents||[];
+  const editing=a==="agent-edit",cur=editing?AG.find(x=>x.id===b.dataset.id):null;if(editing&&!cur)return;
+  const defDept=cur?cur.department:(DP.find(d=>d.id==="engineering")||DP[0]||{}).id||"";
+  const res=await openFormModal({title:editing?"Edit identity "+cur.name:"Add agent identity",sub:"Work-context fields only — no gender metadata is collected or inferred.",submitText:editing?"Save identity":"Add identity",fields:[
+    {name:"name",label:"Display name",required:true,value:cur?cur.name:"",placeholder:"e.g. Nova Reed"},
+    {name:"role",label:"Role",value:cur?cur.role:"",placeholder:"e.g. Builder"},
+    {name:"department",label:"Department",type:"select",value:defDept,options:DP.map(d=>({value:d.id,label:d.name}))},
+    {name:"status",label:"Status",type:"select",value:cur?cur.status:"active",options:[{value:"active",label:"active"},{value:"paused",label:"paused"},{value:"retired",label:"retired"}]},
+    {name:"focus",label:"Focus",value:cur?cur.focus:"",placeholder:"What this identity works on"},
+    {name:"notes",label:"Notes (optional)",type:"textarea",rows:2,value:cur?cur.notes:""}
+  ]});
+  if(!res||!String(res.name||"").trim())return;
+  const item={...((cur)||{}),name:res.name,role:res.role||"",department:res.department||"",status:res.status||"active",focus:res.focus||"",notes:res.notes||""};
+  await putCatalog({departments:DP,agents:editing?AG.map(x=>x.id===cur.id?item:x):[...AG,item]},editing?"Agent identity updated":"Agent identity added")
+}
+else if(a==="agent-del"){
+  const id=b.dataset.id,CAT=S.agentCatalog||{agents:[],departments:[]},cur=(CAT.agents||[]).find(x=>x.id===id);if(!cur)return;
+  const res=await openFormModal({title:"Remove identity "+cur.name,sub:"Past log rows stay under their recorded agent label.",submitText:"Remove identity",fields:[]});
+  if(!res)return;
+  await putCatalog({departments:CAT.departments||[],agents:(CAT.agents||[]).filter(x=>x.id!==id)},"Agent identity removed")
+}
+else if(a==="agents-reset"){
+  const res=await openFormModal({title:"Reset agent catalog",sub:"Restore the fictional default departments and identities.",submitText:"Reset catalog",fields:[]});
+  if(res)await putCatalog({},"Agent catalog reset to defaults")
+}
+else if(a==="panel"){const p=b.dataset.panel;ui.panel=ui.panel===p?"":p;if(ui.panel==="logs"&&!ui.logView)ui.logView="logs";save();paint()}
+else if(a==="dock-calendar"){openDatePicker("",ymd(new Date()),()=>{})}
+else if(a==="files-view"){ui.filesView=b.dataset.v==="tree"?"tree":"treemap";save();paint()}
+else if(a==="panel-tall"){ui.panelH=ui.panelH>380?300:Math.min(Math.round(innerHeight*0.62),640);save();paint()}
+else if(a==="panel-close"){ui.panel="";save();paint()}
+else if(a==="dev-run"){const c=(ui.devCmd||"").trim();if(c)runExec(c)}
+else if(a==="dev-sel"){ui.devRunSel=b.dataset.cmd||"";save();paint()}
+else if(a==="map-view"){ui.mapView=b.dataset.v||"graph";save();paint()}
+else if(a==="map-sev"){ui.mapSev=b.dataset.v||"all";save();paint()}
+else if(a==="pal")openPal()};
+$("#app").addEventListener("click",appClick);$("#bpanel").addEventListener("click",appClick);
+const onUiInput=x=>{const t=x.target,k=t.dataset.ui;if(k){ui[k]=t.type==="checkbox"?t.checked:t.value;save();paint()}};
+const onUiToggle=x=>{const d=x.target;if(d.classList&&d.classList.contains("lr")){const id=d.dataset.k;if(d.open){window.LX.add(id);loadLog(id);paint()}else window.LX.delete(id)}};
+$("#app").addEventListener("keydown",x=>{if(x.key==="Enter"&&x.target&&x.target.dataset&&x.target.dataset.ui==="devCmd"){x.preventDefault();const c=(ui.devCmd||"").trim();if(c)runExec(c)}});
+$("#app").addEventListener("input",onUiInput);$("#bpanel").addEventListener("input",onUiInput);
+$("#app").addEventListener("toggle",onUiToggle,true);$("#bpanel").addEventListener("toggle",onUiToggle,true);
+$("#app").addEventListener("mouseover",x=>{const c=x.target.closest(".gh i[data-d]"),i=$("#hminfo");if(c&&i)i.textContent=(+c.dataset.n?c.dataset.n+" commit"+(c.dataset.n==="1"?"":"s"):"no commits")+" \u00b7 "+c.dataset.d+(c.dataset.s?" \u00b7 "+c.dataset.s:"")});
+const bpTall=$("#bp-tall"),bpClose=$("#bp-close"),bpGrip=$("#bp-grip");
+if(bpTall)bpTall.addEventListener("click",()=>{ui.panelH=ui.panelH>380?300:Math.min(Math.round(innerHeight*0.62),640);save();paint()});
+if(bpClose)bpClose.addEventListener("click",()=>{ui.panel="";save();paint()});
+let bpDrag=null;
+if(bpGrip){
+  bpGrip.addEventListener("pointerdown",e=>{bpDrag={y:e.clientY,h:ui.panelH||320};document.body.style.userSelect="none";try{bpGrip.setPointerCapture(e.pointerId)}catch(x){}e.preventDefault()});
+  addEventListener("pointermove",e=>{if(!bpDrag)return;const h=Math.max(170,Math.min(Math.round(innerHeight*0.78),bpDrag.h+bpDrag.y-e.clientY));ui.panelH=Math.round(h);const bp=$("#bpanel");if(bp)bp.style.height=ui.panelH+"px";document.body.style.setProperty("--bph",ui.panelH+"px")});
+  addEventListener("pointerup",()=>{if(bpDrag){bpDrag=null;document.body.style.userSelect="";save()}});
+}
 addEventListener("keydown",x=>{
   if(!$("#dp-modal").hidden&&x.key==="Escape"){closeDatePicker();return}
   if(!$("#form-modal").hidden&&x.key==="Escape"){closeFormModal(null);return}
@@ -1363,6 +1675,9 @@ window.setupEvents=function(){
   es.addEventListener("html",m=>hot(JSON.parse(m.data)));
   es.addEventListener("projects",m=>{window.PROJECTS=JSON.parse(m.data);paint()});
 };
+const loadRes=()=>{fetch(apiProjUrl("/api/resources")).then(r=>r.json()).then(j=>{window.RES=j;const el=$("#dock-res");if(el)el.innerHTML=resTxt()}).catch(()=>{})};
 setupEvents();
+loadRes();
+if(!window.__resTimer)window.__resTimer=setInterval(loadRes,5000);
 
 }

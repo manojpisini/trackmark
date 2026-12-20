@@ -15,6 +15,36 @@ VAGUE = r"\b(wip|misc|miscellaneous|stuff|things?|various|minor|tweaks?|changes|
 EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\u2B50\u2705\u274C]")
 MERGE_DEFAULT = re.compile(r"^(Merge (branch|pull request|remote-tracking|tag)\b|Revert \"|fixup! |squash! )")
 
+# Modular rule groups: onboarding and Settings can enable or disable each group independently.
+RULE_MODULES = [
+    {"id": "past_tense", "label": "Past-tense subject", "desc": "Subject starts with a past-tense verb; default merge/revert wording is rejected."},
+    {"id": "no_process", "label": "No process or tooling vocabulary", "desc": "Rejects words like plan, task, phase, agent, dashboard, ticket and vague filler in commit messages."},
+    {"id": "specific", "label": "Specific subject", "desc": "At least 12 characters and three words; warns when the subject packs in several 'and' clauses."},
+    {"id": "length", "label": "Subject length limit", "desc": "Subject must stay within max_subject characters (default 72)."},
+    {"id": "surface", "label": "Clean subject surface", "desc": "Capital first letter, no trailing period, no type prefix (feat:/fix:), no emoji."},
+    {"id": "body", "label": "Body formatting", "desc": "Blank line before the body, 72-character wrap, past-tense bullets, no I/we/this commit."},
+]
+
+
+def module_ids():
+    return [m["id"] for m in RULE_MODULES]
+
+
+def normalize_rules(rules):
+    """Sanitize configurable commit rule settings while keeping unknown keys harmless."""
+    r = dict(rules or {})
+    out = {}
+    if "enabled" in r: out["enabled"] = bool(r.get("enabled", True))
+    if "modules" in r and r.get("modules") is not None:
+        valid = set(module_ids()); out["modules"] = [m for m in r.get("modules", []) if m in valid]
+    if "max_subject" in r:
+        try: out["max_subject"] = max(30, min(160, int(r.get("max_subject") or 72)))
+        except (TypeError, ValueError): pass
+    if "banned" in r:
+        b = r.get("banned") if isinstance(r.get("banned"), list) else []
+        out["banned"] = [str(x)[:80] for x in b if str(x).strip()][:50]
+    return out
+
 
 def _clean(msg): return [l for l in str(msg).replace("\r\n", "\n").split("\n") if not l.startswith("#")]
 
@@ -32,28 +62,35 @@ def problems(msg, rules=None):
     L = _clean(msg)
     while L and not L[-1].strip(): L.pop()
     if not r["enabled"]: return [], []
+    mods = None if r.get("modules") is None else set(r.get("modules") or [])
+    on = lambda name: mods is None or name in mods
     if not L or not L[0].strip(): return ["empty message - describe what changed, in the past tense"], []
     sub = L[0].rstrip(); words = re.findall(r"[A-Za-z][A-Za-z'-]*", sub)
-    if MERGE_DEFAULT.match(sub): E.append("default merge/revert/squash wording - write your own, e.g. \"Merged the export work into main\" or \"Reverted the cache change that broke startup\"")
-    if len(sub) > r["max_subject"]: E.append(f"subject is {len(sub)} characters - keep it to {r['max_subject']} or fewer")
-    if len(sub) < 12 or len(words) < 3: E.append("subject too short to be specific - say what changed and where (3+ words)")
-    if sub[:1].islower(): E.append("start the subject with a capital letter")
-    if sub.endswith("."): E.append("drop the trailing period from the subject")
-    if re.match(r"^\w+(\([^)]*\))?!?:", sub): E.append("no type prefixes like \"feat:\" or \"fix(core):\" - write a plain past-tense sentence")
-    if words and not MERGE_DEFAULT.match(sub) and not is_past(words[0]):
-        E.append(f"\"{words[0]}\" is not a past-tense verb - start with e.g. Added, Fixed, Removed, Renamed, Refactored, Replaced, Documented, Tested")
-    if EMOJI.search(str(msg)): E.append("no emoji")
+    if on("past_tense"):
+        if MERGE_DEFAULT.match(sub): E.append("default merge/revert/squash wording - write your own, e.g. \"Merged the export work into main\" or \"Reverted the cache change that broke startup\"")
+        if words and not MERGE_DEFAULT.match(sub) and not is_past(words[0]):
+            E.append(f"\"{words[0]}\" is not a past-tense verb - start with e.g. Added, Fixed, Removed, Renamed, Refactored, Replaced, Documented, Tested")
+    if on("length") and len(sub) > r["max_subject"]: E.append(f"subject is {len(sub)} characters - keep it to {r['max_subject']} or fewer")
+    if on("specific"):
+        if len(sub) < 12 or len(words) < 3: E.append("subject too short to be specific - say what changed and where (3+ words)")
+        if len(re.findall(r"\band\b", sub, re.I)) > 1: W.append("several \" and \" in the subject - this may be more than one change; consider splitting the commit")
+    if on("surface"):
+        if sub[:1].islower(): E.append("start the subject with a capital letter")
+        if sub.endswith("."): E.append("drop the trailing period from the subject")
+        if re.match(r"^\w+(\([^)]*\))?!?:", sub): E.append("no type prefixes like \"feat:\" or \"fix(core):\" - write a plain past-tense sentence")
+        if EMOJI.search(str(msg)): E.append("no emoji")
     full = "\n".join(L)
-    for p in BANNED + [re.escape(x) for x in r["banned"]]:
-        if (m := re.search(rf"(?<![\w.-])({p})(?![\w])", full, re.I)): E.append(f"\"{m[1]}\" refers to process/tooling vocabulary - describe the code change itself instead"); break
-    if (m := re.search(VAGUE, full, re.I)): E.append(f"\"{m[1]}\" is vague - name what changed")
-    if len(re.findall(r"\band\b", sub, re.I)) > 1: W.append("several \" and \" in the subject - this may be more than one change; consider splitting the commit")
-    if len(L) > 1 and L[1].strip(): E.append("leave a blank line between the subject and the body")
-    for i, ln in enumerate(L[2:], 3):
-        if len(ln) > 72 and not re.match(r"^\s*(https?://|[A-Za-z-]+: )", ln): W.append(f"line {i} is {len(ln)} characters - wrap the body at 72")
-        b = re.match(r"^\s*[-*]\s+([A-Za-z][A-Za-z'-]*)", ln)
-        if b and not is_past(b.group(1)): E.append(f"body bullet \"{b.group(1)}\" is not past tense (line {i})")
-        if re.search(r"\b(I|we|this commit|this change)\b", ln, re.I) and not ln.strip().startswith(">"): W.append(f"line {i}: avoid \"I/we/this commit\" - state what changed, in the past tense")
+    if on("no_process"):
+        for p in BANNED + [re.escape(x) for x in r["banned"]]:
+            if (m := re.search(rf"(?<![\w.-])({p})(?![\w])", full, re.I)): E.append(f"\"{m[1]}\" refers to process/tooling vocabulary - describe the code change itself instead"); break
+        if (m := re.search(VAGUE, full, re.I)): E.append(f"\"{m[1]}\" is vague - name what changed")
+    if on("body"):
+        if len(L) > 1 and L[1].strip(): E.append("leave a blank line between the subject and the body")
+        for i, ln in enumerate(L[2:], 3):
+            if len(ln) > 72 and not re.match(r"^\s*(https?://|[A-Za-z-]+: )", ln): W.append(f"line {i} is {len(ln)} characters - wrap the body at 72")
+            b = re.match(r"^\s*[-*]\s+([A-Za-z][A-Za-z'-]*)", ln)
+            if b and not is_past(b.group(1)): E.append(f"body bullet \"{b.group(1)}\" is not past tense (line {i})")
+            if re.search(r"\b(I|we|this commit|this change)\b", ln, re.I) and not ln.strip().startswith(">"): W.append(f"line {i}: avoid \"I/we/this commit\" - state what changed, in the past tense")
     return E, W
 
 

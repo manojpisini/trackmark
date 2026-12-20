@@ -56,14 +56,14 @@ def cmd_ingest(root, cfg, a):
                 if norm(tk["text"]) in known: continue
                 md, tid = md_add_task(md, p["id"], tk["text"] + " (src: import)"); known.add(norm(tk["text"])); made["tasks"] += 1
                 if tk["done"] and a.trust_checkboxes:
-                    md = set_box(md, tid, "x"); md, _ = append_log(root, md, "trailmark-ingest", f"{tid} [done]", "ticked in IMPLEMENTATION_PLAN.md (UNVERIFIED: --trust-checkboxes)", "warn"); made["trusted"] += 1
+                    md = set_box(md, tid, "x"); md, _ = append_log(root, md, "trackmark-ingest", f"{tid} [done]", "ticked in IMPLEMENTATION_PLAN.md (UNVERIFIED: --trust-checkboxes)", "warn"); made["trusted"] += 1
     if (t := filled("RELEASE_PLAN.md")):
         for ln in t.splitlines():
             c = [x.strip() for x in ln.strip().strip("|").split("|")]
             if len(c) >= 3 and re.fullmatch(r"\d{4}-\d\d-\d\d", c[1]) and c[0] not in {x["name"] for x in schedule(md, parse(md)[0])}:
                 try: md = md_add_milestone(md, c[0], c[1], c[2].replace(" ", ""), c[3] if len(c) > 3 else ""); made["releases"] += 1
                 except SystemExit as e: skipped.append(f"release {c[0]}: {e}")
-    md, _ = append_log(root, md, "trailmark-ingest", "plan [note]", f"ingested templates: {made['phases']} phases, {made['tasks']} tasks, {made['releases']} releases" + (f"; skipped: {', '.join(skipped)}" if skipped else ""), "info")
+    md, _ = append_log(root, md, "trackmark-ingest", "plan [note]", f"ingested templates: {made['phases']} phases, {made['tasks']} tasks, {made['releases']} releases" + (f"; skipped: {', '.join(skipped)}" if skipped else ""), "info")
     wr(f, md); sync(root, cfg); print(json.dumps(made) + ("  skipped: " + "; ".join(skipped) if skipped else ""))
 
 
@@ -125,7 +125,7 @@ def cmd_doctor(root, cfg):
         try: a0, a1 = sync(root, cfg, write=False); chk(a0 == a1, "progress table in sync", f"{T} sync")
         except SystemExit: pass
         chk(not setup_needs(root, md)["brief"], "project brief written", "dashboard -> Plan tab, or edit the BRIEF block")
-    chk((root / ".tm" / "version.json").exists(), f"tooling version stamp (v{VERSION})", "run `upgrade` from a newer Trailmark checkout (or `init .`)")
+    chk((root / ".tm" / "version.json").exists(), f"tooling version stamp (v{VERSION})", "run `upgrade` from a newer TrackMark checkout (or `init .`)")
     chk((root / "AGENTS.md").exists(), "AGENTS.md present", f"{T} init .")
     chk(not setup_needs(root, plan.read_text("utf-8") if plan.exists() else "")["profile"], "project profile filled (Language, Build, Test)", f"dashboard -> Setup, or {T} profile Language=Go Build='go build ./...' Test='go test ./...'")
     if cfg.get("onboarding"):
@@ -387,7 +387,7 @@ def ensure_tickets_file(root):
     if not f.exists():
         f.parent.mkdir(parents=True, exist_ok=True)
         init_content = (
-            "# Trailmark Tickets & SLA Register\n\n"
+            "# TrackMark Tickets & SLA Register\n\n"
             "<!-- TICKETS:BEGIN -->\n"
             "| ID | Priority | Status | Title | SLA | Created | Target | Resolved | By | Task | Evidence |\n"
             "|---|---|---|---|---|---|---|---|---|---|---|\n"
@@ -395,6 +395,78 @@ def ensure_tickets_file(root):
         )
         wr(f, init_content)
     return f
+
+
+TICKET_STATUSES = ("open", "wip", "resolved", "closed")
+TICKET_CATEGORIES = ("bug", "error", "security", "perf", "tech-debt", "ops")
+TICKET_META_KEYS = ("description", "rationale", "reporter", "repro", "observed_at", "scope", "comments", "timeline", "resolution", "extra")
+TICKET_META_BEGIN = "<!-- TICKET_META:BEGIN -->"
+TICKET_META_END = "<!-- TICKET_META:END -->"
+
+
+def _scope_dict(value=None, **kw):
+    """Normalize affected-scope context. Known keys stay structured; anything else is captured in `extra`."""
+    out = {"components": [], "files": [], "environment": "", "version": "", "impact": ""}
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if k in out:
+                out[k] = v if isinstance(out[k], list) else str(v or "")
+            else:
+                out.setdefault("extra", {})[k] = v
+    elif isinstance(value, str) and value.strip():
+        out["impact"] = value.strip()
+    for k in ("components", "files"):
+        v = kw.get(k)
+        if v:
+            items = v.split(",") if isinstance(v, str) else list(v)
+            out[k] = [str(x).strip() for x in items if str(x).strip()]
+    for k in ("environment", "version", "impact"):
+        if kw.get(k): out[k] = str(kw[k])
+    return out
+
+
+def _blank_ticket():
+    return {
+        "description": "", "rationale": "", "reporter": "", "repro": "", "observed_at": "",
+        "scope": _scope_dict(), "comments": [], "timeline": [], "resolution": None, "extra": {}
+    }
+
+
+def _parse_fields(raw):
+    out = {}
+    vals = raw if isinstance(raw, (list, tuple)) else ([raw] if raw else [])
+    for item in vals:
+        if not item: continue
+        for chunk in str(item).split(";"):
+            if "=" in chunk:
+                k, v = chunk.split("=", 1); k = k.strip()
+                if k: out[k] = v.strip()
+    return out
+
+
+def _tl(t, by, event, detail=""):
+    t.setdefault("timeline", []).append({"at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"), "by": by, "event": event, "detail": str(detail or "")})
+
+
+def _parse_meta(block_text):
+    start = block_text.find(TICKET_META_BEGIN); end = block_text.find(TICKET_META_END)
+    if start < 0 or end < 0 or end <= start: return {}
+    raw = block_text[start + len(TICKET_META_BEGIN):end].strip()
+    if raw.startswith("```"): raw = re.sub(r"^```[a-zA-Z]*\s*", "", raw); raw = re.sub(r"\s*```$", "", raw)
+    try:
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _dump_meta(rows):
+    meta = {}
+    for t in rows:
+        entry = {k: t.get(k) for k in TICKET_META_KEYS}
+        if not entry.get("scope"): entry["scope"] = _scope_dict()
+        meta[t["id"]] = entry
+    return TICKET_META_BEGIN + "\n" + json.dumps(meta, ensure_ascii=False, indent=2) + "\n" + TICKET_META_END
 
 
 def parse_tickets(md):
@@ -441,12 +513,22 @@ def parse_tickets(md):
                     rem_str = f"{rem_sec/3600:.1f}h left"
         except Exception:
             sla_st, rem_str = "on-track", ""
-        rows.append({
+        row = {
             "id": tid, "priority": prio, "status": st, "category": category, "title": title,
             "sla": sla, "created": created, "target": target, "resolved": resolved,
             "by": by, "task": task, "evidence": evidence,
-            "sla_status": sla_st, "rem": rem_str
-        })
+            "sla_status": sla_st, "rem": rem_str, **_blank_ticket()
+        }
+        rows.append(row)
+    meta = _parse_meta(body)
+    for row in rows:
+        m = meta.get(row["id"]) or {}
+        for k in TICKET_META_KEYS:
+            if k in m and m[k] is not None:
+                if k == "scope": row[k] = _scope_dict(m[k])
+                elif k in ("comments", "timeline"): row[k] = m[k] if isinstance(m[k], list) else []
+                elif k == "extra": row[k] = m[k] if isinstance(m[k], dict) else {}
+                else: row[k] = m[k]
     return rows
 
 
@@ -455,8 +537,9 @@ def dump_tickets(rows):
         "| ID | Priority | Status | Title | SLA | Created | Target | Resolved | By | Task | Evidence |",
         "|---|---|---|---|---|---|---|---|---|---|---|"
     ]
-    lines = [f"| {t['id']} | {t['priority']} | {t['status']} | {('[' + t['category'] + '] ' if t.get('category', 'bug') != 'bug' else '') + t['title'].replace('|', '/')} | {t['sla']} | {t['created']} | {t['target']} | {t['resolved']} | {t['by']} | {t['task']} | {t['evidence'].replace('|', '/')} |" for t in rows]
-    return "\n".join(header + lines)
+    def clean(x): return str(x or "").replace("|", "/").replace("\n", " ")
+    lines = [f"| {t['id']} | {t['priority']} | {t['status']} | {('[' + t['category'] + '] ' if t.get('category', 'bug') != 'bug' else '') + clean(t['title'])} | {t['sla']} | {t['created']} | {t['target']} | {t['resolved']} | {clean(t['by'])} | {clean(t['task'])} | {clean(t['evidence'])} |" for t in rows]
+    return "\n".join(header + lines) + "\n\n" + _dump_meta(rows)
 
 
 def get_tickets(root):
@@ -466,89 +549,293 @@ def get_tickets(root):
     except Exception: return []
 
 
-def add_ticket(root, title, priority="P2", sla=None, agent="agent", task="", category="bug"):
+def ticket_missing_context(t):
+    """Known context still missing for a newly reported ticket (never blocks creation)."""
+    missing = []
+    if not str(t.get("description") or "").strip(): missing.append("description")
+    scope = t.get("scope") or {}
+    if not (scope.get("impact") or scope.get("components") or scope.get("files")): missing.append("affected scope")
+    if not str(t.get("rationale") or "").strip(): missing.append("rationale")
+    if not str(t.get("repro") or "").strip() and not t.get("comments"): missing.append("steps or comment")
+    return missing
+
+
+def ticket_triage(rows=None):
+    """Alert + triage model for unresolved tickets. Pure function; callers pass parsed tickets or a root."""
+    if rows is None: return ticket_triage([])
+    unresolved = [t for t in rows if t.get("status") in ("open", "wip")]
+    alerts, groups = [], {"breached": [], "at-risk": [], "awaiting_user": [], "needs_context": [], "unassigned": []}
+    for t in unresolved:
+        tid = t["id"]; sl = t.get("sla_status", "on-track"); extra = t.get("extra") or {}
+        if sl == "breached":
+            groups["breached"].append(tid)
+            alerts.append({"id": tid, "ticket": tid, "title": t.get("title", ""), "priority": t.get("priority", "P2"), "kind": "breached", "level": "critical",
+                           "message": f"{tid} SLA breached ({t.get('rem') or 'overdue'}) — {t.get('title','')}"})
+        elif sl == "at-risk":
+            groups["at-risk"].append(tid)
+            alerts.append({"id": tid, "ticket": tid, "title": t.get("title", ""), "priority": t.get("priority", "P2"), "kind": "at-risk", "level": "warning",
+                           "message": f"{tid} SLA at risk ({t.get('rem') or 'under 20% left'}) — {t.get('title','')}"})
+        awaiting = str(extra.get("awaiting") or extra.get("needs_user") or "").strip()
+        if awaiting and awaiting.lower() not in ("0", "false", "no"):
+            groups["awaiting_user"].append(tid)
+            alerts.append({"id": tid, "ticket": tid, "title": t.get("title", ""), "priority": t.get("priority", "P2"), "kind": "awaiting_user", "level": "warning",
+                           "message": f"{tid} waiting on user ({awaiting}) — {t.get('title','')}"})
+        missing = ticket_missing_context(t)
+        if missing:
+            groups["needs_context"].append(tid)
+            alerts.append({"id": tid, "ticket": tid, "title": t.get("title", ""), "priority": t.get("priority", "P2"), "kind": "needs_context", "level": "info",
+                           "message": f"{tid} missing context: {', '.join(missing)} — {t.get('title','')}", "missing": missing})
+        if not str(t.get("task") or "").strip():
+            groups["unassigned"].append(tid)
+    rank = {"critical": 0, "warning": 1, "info": 2}
+    alerts.sort(key=lambda a: (rank.get(a["level"], 9), {"P0": 0, "P1": 1, "P2": 2, "P3": 3}.get(a.get("priority"), 4), a["id"]))
+    return {
+        "total": len(rows), "unresolved": len(unresolved), "breached": len(groups["breached"]),
+        "at_risk": len(groups["at-risk"]), "awaiting_user": len(groups["awaiting_user"]),
+        "needs_context": len(groups["needs_context"]), "unassigned": len(groups["unassigned"]),
+        "groups": groups, "alerts": alerts,
+    }
+
+
+def ticket_alerts(root):
+    return ticket_triage(get_tickets(root))
+
+
+def _ticket_log(root, agent, subject, note):
+    plan_f = root / ".tm" / "PLAN.md"
+    if plan_f.exists():
+        p_md = plan_f.read_text("utf-8")
+        p_md, _ = append_log(root, p_md, agent, subject, note)
+        wr(plan_f, p_md)
+
+
+def add_ticket(root, title, priority="P2", sla=None, agent="agent", task="", category="bug", **ctx):
     f = ensure_tickets_file(root); md = f.read_text("utf-8"); rows = parse_tickets(md)
     existing_nums = [int(re.search(r"\d+", t["id"]).group(0)) for t in rows if re.search(r"\d+", t["id"])]
     tid = f"T-{max(existing_nums, default=0) + 1:04d}"
-    prio = priority.upper() if priority.upper() in SLA_DEFAULTS else "P2"
-    cat = (category or "bug").lower()
-    if cat not in ("bug", "error", "security", "perf", "tech-debt", "ops"): cat = "bug"
+    prio = str(priority or "P2").upper()
+    if prio not in SLA_DEFAULTS: prio = "P2"
+    cat = str(category or "bug").lower()
+    if cat not in TICKET_CATEGORIES: cat = "bug"
     sla_str = sla or SLA_DEFAULTS.get(prio, "72h")
     hours = parse_sla_hours(sla_str)
     now = dt.datetime.now()
     created = now.strftime("%Y-%m-%d %H:%M")
     target = (now + dt.timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M")
+    scope_in = ctx.get("scope")
+    scope = _scope_dict(scope_in, components=ctx.get("components") or (scope_in.get("components") if isinstance(scope_in, dict) else None),
+                        files=ctx.get("files") or (scope_in.get("files") if isinstance(scope_in, dict) else None),
+                        environment=ctx.get("environment") or (scope_in.get("environment") if isinstance(scope_in, dict) else ""),
+                        version=ctx.get("version") or (scope_in.get("version") if isinstance(scope_in, dict) else ""),
+                        impact=ctx.get("impact") or (scope_in.get("impact") if isinstance(scope_in, dict) else ""))
+    extra = {}
+    for k, v in (ctx.get("extra") or ctx.get("fields") or {}).items(): extra[str(k)] = v
+    known_ctx = {"scope", "components", "files", "environment", "version", "impact", "extra", "fields", "description", "rationale", "reporter", "repro", "observed_at", "comments", "resolution", "fix", "root_cause", "verification", "risk", "report", "event"}
+    for k, v in ctx.items():
+        if k not in known_ctx and v not in (None, ""): extra[str(k)] = v
     new_t = {
-        "id": tid, "priority": prio, "status": "open", "category": cat, "title": title.strip(),
+        "id": tid, "priority": prio, "status": "open", "category": cat, "title": str(title).strip(),
         "sla": sla_str, "created": created, "target": target, "resolved": "",
-        "by": agent, "task": task.strip(), "evidence": "", "sla_status": "on-track",
-        "rem": f"{hours:.1f}h left"
+        "by": agent, "task": str(task or "").strip(), "evidence": "", "sla_status": "on-track",
+        "rem": f"{hours:.1f}h left",
+        "description": str(ctx.get("description") or "").strip(),
+        "rationale": str(ctx.get("rationale") or "").strip(),
+        "reporter": str(ctx.get("reporter") or agent or "").strip(),
+        "repro": str(ctx.get("repro") or "").strip(),
+        "observed_at": str(ctx.get("observed_at") or created).strip(),
+        "scope": scope, "comments": [], "timeline": [], "resolution": None, "extra": extra,
     }
+    _tl(new_t, agent, "opened", f"opened ticket: {title} (priority: {prio}, SLA: {sla_str})")
+    for c in (ctx.get("comments") if isinstance(ctx.get("comments"), list) else []):
+        text = c.get("text") if isinstance(c, dict) else str(c)
+        if text: new_t["comments"].append({"at": created, "by": (c.get("by") if isinstance(c, dict) else agent) or agent, "text": str(text)})
     rows.append(new_t); wr(f, put(md, "TICKETS", dump_tickets(rows)))
-    plan_f = root / ".tm" / "PLAN.md"
-    if plan_f.exists():
-        p_md = plan_f.read_text("utf-8")
-        p_md, _ = append_log(root, p_md, agent, f"{tid} [ticket:open]", f"opened ticket: {title} (priority: {prio}, SLA: {sla_str})")
-        wr(plan_f, p_md)
+    _ticket_log(root, agent, f"{tid} [ticket:open]", f"opened ticket: {title} (priority: {prio}, SLA: {sla_str})")
     return new_t
 
 
-def resolve_ticket(root, tid, note, task="", agent="agent"):
+def update_ticket(root, tid, agent="agent", **changes):
+    f = ensure_tickets_file(root); md = f.read_text("utf-8"); rows = parse_tickets(md)
+    t = next((x for x in rows if x["id"] == tid), None)
+    if not t: sys.exit(f"unknown ticket {tid}")
+    changed = []
+    scope_changes = {}
+    for k, v in changes.items():
+        if k in ("fields", "extra") and isinstance(v, dict):
+            if not isinstance(t.get("extra"), dict): t["extra"] = {}
+            for ek, ev in v.items():
+                if ek and ev is not None and str(ev) != "": t["extra"][str(ek)] = ev; changed.append(f"field:{ek}")
+            continue
+        if k in ("scope", "affected"):
+            if isinstance(v, dict):
+                for sk, sv in v.items():
+                    if sk in t["scope"] and sv not in (None, ""): t["scope"][sk] = sv; scope_changes[sk] = sv; changed.append(f"scope.{sk}")
+                    elif sk not in t["scope"] and sv not in (None, ""): t.setdefault("extra", {})[f"scope.{sk}"] = sv; changed.append(f"scope.{sk}")
+            elif v not in (None, ""): t["scope"]["impact"] = str(v); changed.append("scope")
+            continue
+        if k in ("components", "files", "environment", "version", "impact") and v not in (None, ""):
+            if k in ("components", "files"):
+                items = v.split(",") if isinstance(v, str) else list(v); t["scope"][k] = [str(x).strip() for x in items if str(x).strip()]
+            else: t["scope"][k] = str(v)
+            changed.append(f"scope.{k}"); continue
+        if k in ("title", "priority", "sla", "task", "category", "description", "rationale", "reporter", "repro", "observed_at", "evidence") and v not in (None, ""):
+            if k == "priority":
+                v = str(v).upper();
+                if v not in SLA_DEFAULTS: continue
+            if k == "category":
+                v = str(v).lower();
+                if v not in TICKET_CATEGORIES: continue
+            t[k] = str(v).strip() if k != "title" else str(v).strip()
+            changed.append(k)
+        elif k != "extra" and v not in (None, "") and k not in ("scope",):
+            # Unknown attribute: capture, never reject.
+            if not isinstance(t.get("extra"), dict): t["extra"] = {}
+            t["extra"][str(k)] = v; changed.append(str(k))
+    if not changed: sys.exit("ticket update: nothing to change (pass --scope/--rationale/--description/--field k=v/...)")
+    # Recompute target when priority/SLA changed on an unresolved ticket.
+    if any(c in ("priority", "sla") for c in changed) and t["status"] not in ("resolved", "closed"):
+        try:
+            c_dt = dt.datetime.fromisoformat(t["created"].replace(" ", "T"))
+        except Exception:
+            c_dt = dt.datetime.now()
+        t["target"] = (c_dt + dt.timedelta(hours=parse_sla_hours(t["sla"]))).strftime("%Y-%m-%d %H:%M")
+    t["by"] = agent
+    _tl(t, agent, "updated", ", ".join(sorted(set(changed))))
+    wr(f, put(md, "TICKETS", dump_tickets(rows)))
+    _ticket_log(root, agent, f"{tid} [ticket:update]", f"updated ticket {tid}: {', '.join(sorted(set(changed)))}")
+    return t
+
+
+def add_ticket_comment(root, tid, text, agent="agent"):
+    if not str(text or "").strip(): sys.exit("ticket comment requires text")
+    f = ensure_tickets_file(root); md = f.read_text("utf-8"); rows = parse_tickets(md)
+    t = next((x for x in rows if x["id"] == tid), None)
+    if not t: sys.exit(f"unknown ticket {tid}")
+    now_s = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+    t.setdefault("comments", []).append({"at": now_s, "by": agent, "text": str(text).strip()})
+    t["by"] = agent
+    _tl(t, agent, "comment", str(text).strip()[:300])
+    wr(f, put(md, "TICKETS", dump_tickets(rows)))
+    _ticket_log(root, agent, f"{tid} [ticket:comment]", f"comment: {str(text).strip()[:300]}")
+    return t
+
+
+def resolve_ticket(root, tid, note, task="", agent="agent", **ctx):
     if not str(note or "").strip(): sys.exit("marking ticket resolved requires --note with resolution evidence")
     f = ensure_tickets_file(root); md = f.read_text("utf-8"); rows = parse_tickets(md)
     t = next((x for x in rows if x["id"] == tid), None)
     if not t: sys.exit(f"unknown ticket {tid}")
-    now = dt.datetime.now()
-    t["status"] = "resolved"; t["resolved"] = now.strftime("%Y-%m-%d %H:%M"); t["by"] = agent; t["evidence"] = note.strip()
-    if task: t["task"] = task.strip()
+    now = dt.datetime.now(); now_s = now.strftime("%Y-%m-%d %H:%M")
+    t["status"] = "resolved"; t["resolved"] = now_s; t["by"] = agent; t["evidence"] = str(note).strip()
+    if task: t["task"] = str(task).strip()
     try:
         t_dt = dt.datetime.fromisoformat(t["target"].replace(" ", "T"))
         t["sla_status"] = "met" if now <= t_dt else "breached"
     except Exception: t["sla_status"] = "met"
+    root_cause = str(ctx.get("root_cause") or "").strip()
+    fix = str(ctx.get("fix") or "").strip()
+    verification = str(ctx.get("verification") or "").strip()
+    risk = str(ctx.get("risk") or "").strip()
+    report = str(ctx.get("report") or "").strip()
+    if not report:
+        parts = [f"Ticket {t['id']}: {t['title']}", f"Resolution: {note}"]
+        if root_cause: parts.append(f"Root cause: {root_cause}")
+        if fix: parts.append(f"Fix: {fix}")
+        if verification: parts.append(f"Verification: {verification}")
+        if risk: parts.append(f"Residual risk: {risk}")
+        if t.get("task"): parts.append(f"Task: {t['task']}")
+        parts.append(f"Resolved: {now_s} by {agent} (SLA {t['sla_status']})")
+        report = "\n".join(parts)
+    t["resolution"] = {
+        "at": now_s, "by": agent, "evidence": str(note).strip(), "task": t.get("task", ""),
+        "root_cause": root_cause, "fix": fix, "verification": verification, "risk": risk,
+        "report": report,
+    }
+    t["comments"] = t.get("comments") if isinstance(t.get("comments"), list) else []
+    _tl(t, agent, "resolved", report)
     wr(f, put(md, "TICKETS", dump_tickets(rows)))
-    plan_f = root / ".tm" / "PLAN.md"
-    if plan_f.exists():
-        p_md = plan_f.read_text("utf-8")
-        task_info = f" (task: {t['task']})" if t['task'] else ""
-        p_md, _ = append_log(root, p_md, agent, f"{tid} [ticket:resolved]", f"resolved: {note}{task_info} (SLA: {t['sla_status']})")
-        wr(plan_f, p_md)
+    task_info = f" (task: {t['task']})" if t.get('task') else ""
+    _ticket_log(root, agent, f"{tid} [ticket:resolved]", f"resolved: {note}{task_info} (SLA: {t['sla_status']})\n\n{report}")
     return t
 
 
 def set_ticket_status(root, tid, status, agent="agent"):
-    if status not in ("open", "wip", "resolved", "closed"): sys.exit(f"invalid status: {status} (expected open, wip, resolved, or closed)")
+    if status not in TICKET_STATUSES: sys.exit(f"invalid status: {status} (expected open, wip, resolved, or closed)")
     f = ensure_tickets_file(root); md = f.read_text("utf-8"); rows = parse_tickets(md)
     t = next((x for x in rows if x["id"] == tid), None)
     if not t: sys.exit(f"unknown ticket {tid}")
+    prev = t["status"]
     t["status"] = status; t["by"] = agent
+    if status in ("resolved", "closed") and not t.get("resolved"): t["resolved"] = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+    if status not in ("resolved", "closed"): t["resolved"] = ""
+    _tl(t, agent, "status", f"{prev} -> {status}")
     wr(f, put(md, "TICKETS", dump_tickets(rows)))
+    _ticket_log(root, agent, f"{tid} [ticket:{status}]", f"status {prev} -> {status}")
     return t
 
 
 def cmd_ticket(root, cfg, a):
     sub = a.arg[0] if a.arg else "list"
+    agent = getattr(a, "agent", "agent") or "agent"
+    fields = _parse_fields(getattr(a, "field", None))
     if sub == "add":
         title = " ".join(a.arg[1:]).strip()
-        if not title: sys.exit('usage: ticket add "Title" [--priority P0|P1|P2|P3] [--sla 4h] [--agent NAME] [--task ID]')
-        t = add_ticket(root, title, priority=getattr(a, "priority", "") or "P2", sla=getattr(a, "sla", "") or None, agent=getattr(a, "agent", "agent") or "agent", task=getattr(a, "task", "") or "", category=getattr(a, "category", "") or "bug")
+        if not title: sys.exit('usage: ticket add "Title" [--priority P0|P1|P2|P3] [--sla 4h] [--agent NAME] [--task ID] [--scope ...] [--rationale ...] [--field key=value]')
+        ctx = {"description": getattr(a, "description", "") or "", "rationale": getattr(a, "rationale", "") or "",
+               "reporter": getattr(a, "reporter", "") or "", "repro": getattr(a, "repro", "") or "",
+               "scope": getattr(a, "scope", "") or "", "files": getattr(a, "files", "") or "",
+               "environment": getattr(a, "environment", "") or "", "version": getattr(a, "version", "") or "",
+               "impact": getattr(a, "impact", "") or "", "extra": fields}
+        t = add_ticket(root, title, priority=getattr(a, "priority", "") or "P2", sla=getattr(a, "sla", "") or None, agent=agent, task=getattr(a, "task", "") or "", category=getattr(a, "category", "") or "bug", **ctx)
         print(f"{t['id']} added · {t['priority']} · SLA target {t['target']} ({t['sla']})")
-    elif sub == "resolve":
-        if len(a.arg) < 2: sys.exit('usage: ticket resolve <ID> --note "evidence" [--task ID] [--agent NAME]')
+    elif sub == "update":
+        if len(a.arg) < 2: sys.exit("usage: ticket update <ID> [--scope ...] [--rationale ...] [--description ...] [--field key=value] [--priority P1] [--sla 8h] [--task ID]")
         tid = a.arg[1]
-        t = resolve_ticket(root, tid, note=getattr(a, "note", ""), task=getattr(a, "task", ""), agent=getattr(a, "agent", "agent"))
+        changes = {k: getattr(a, k, None) for k in ("description", "rationale", "reporter", "repro", "scope", "files", "environment", "version", "impact", "priority", "sla", "task", "category", "title", "observed_at")}
+        extra = dict(fields)
+        # --field can also be passed positionally after ID for quick capture.
+        tail = " ".join(a.arg[2:]).strip()
+        if tail: extra.setdefault("note", tail)
+        t = update_ticket(root, tid, agent=agent, fields=extra, **changes)
+        print(f"{t['id']} updated")
+    elif sub == "comment":
+        if len(a.arg) < 2: sys.exit('usage: ticket comment <ID> "text" [--agent NAME]')
+        text = " ".join(a.arg[2:]).strip() or getattr(a, "note", "") or getattr(a, "comment", "")
+        if not text: sys.exit('usage: ticket comment <ID> "text" [--agent NAME]')
+        t = add_ticket_comment(root, a.arg[1], text, agent=agent)
+        print(f"{t['id']} comment added ({len(t['comments'])})")
+    elif sub == "resolve":
+        if len(a.arg) < 2: sys.exit('usage: ticket resolve <ID> --note "evidence" [--task ID] [--agent NAME] [--root-cause ...] [--verification ...] [--risk ...]')
+        tid = a.arg[1]
+        ctx = {"root_cause": getattr(a, "root_cause", "") or "", "fix": getattr(a, "fix", "") or "",
+               "verification": getattr(a, "verification", "") or "", "risk": getattr(a, "risk", "") or "",
+               "report": getattr(a, "report", "") or ""}
+        t = resolve_ticket(root, tid, note=getattr(a, "note", ""), task=getattr(a, "task", ""), agent=agent, **ctx)
         print(f"{t['id']} resolved [{t['sla_status']}] · evidence: {t['evidence']}")
     elif sub == "set":
-        if len(a.arg) < 3: sys.exit("usage: ticket set <ID> <open|wip|closed>")
+        if len(a.arg) < 3: sys.exit("usage: ticket set <ID> <open|wip|resolved|closed>")
         tid, st = a.arg[1], a.arg[2]
-        t = set_ticket_status(root, tid, st, agent=getattr(a, "agent", "agent"))
+        t = set_ticket_status(root, tid, st, agent=agent)
         print(f"{t['id']} -> {t['status']}")
+    elif sub == "show":
+        if len(a.arg) < 2: sys.exit("usage: ticket show <ID>")
+        t = next((x for x in get_tickets(root) if x["id"] == a.arg[1]), None)
+        if not t: sys.exit(f"unknown ticket {a.arg[1]}")
+        print(json.dumps(t, indent=2, ensure_ascii=False))
+    elif sub == "triage":
+        tr = ticket_alerts(root)
+        print(f"Ticket triage: {tr['unresolved']} unresolved · {tr['breached']} breached · {tr['at_risk']} at-risk · {tr['awaiting_user']} awaiting user · {tr['needs_context']} need context")
+        if not tr["alerts"]: print("  no unresolved alerts")
+        for al in tr["alerts"]: print(f"  [{al['level'].upper()}] {al['message']}")
     elif sub == "check":
-        tickets = get_tickets(root)
+        tickets = get_tickets(root); tr = ticket_triage(tickets)
         breached = [t for t in tickets if t["sla_status"] == "breached"]
         at_risk = [t for t in tickets if t["sla_status"] == "at-risk"]
-        print(f"Tickets SLA check: {len(tickets)} total · {len(breached)} breached · {len(at_risk)} at-risk")
+        print(f"Tickets SLA check: {len(tickets)} total · {len(breached)} breached · {len(at_risk)} at-risk · {tr['unresolved']} unresolved")
         for b in breached: print(f"  [BREACHED] {b['id']} ({b['priority']}) {b['title']} · {b['rem']}")
         for r in at_risk: print(f"  [AT RISK]  {r['id']} ({r['priority']}) {r['title']} · {r['rem']}")
+        for al in tr["alerts"]:
+            if al["kind"] in ("awaiting_user", "needs_context"): print(f"  [{al['kind'].upper()}] {al['message']}")
         if breached: sys.exit(1)
     else:
         tickets = get_tickets(root)

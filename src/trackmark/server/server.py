@@ -16,6 +16,7 @@ from trackmark.core import scope
 from trackmark.core import commitrules
 from trackmark import cli as tm
 from trackmark.server.common import CachedStaticFiles, bounded_enqueue, healthz, render_html_shell
+from trackmark.server import resources
 from trackmark.server.guard import LocalGuard, new_tokens
 
 HERE = Path(__file__).resolve().parent.parent / "web"
@@ -305,7 +306,7 @@ async def api_project_select(r):
     b = await r.json()
     req_path = Path(b.get("path", "")).resolve()
     cfg_file = req_path / ".tm" / "config.json"
-    if not cfg_file.exists(): return JSONResponse({"error": f"not a trailmark project: {req_path}"}, 400)
+    if not cfg_file.exists(): return JSONResponse({"error": f"not a trackmark project: {req_path}"}, 400)
     c = {**tm.DEF, **json.loads(cfg_file.read_text("utf-8"))}
     asyncio.create_task(bg_map(False, req_path, c))
     await push("state", await asyncio.to_thread(tm.state, req_path, c), project_root=req_path)
@@ -321,7 +322,7 @@ async def api_register(r):
     if not path_str: return JSONResponse({"error": "missing path"}, 400)
     p = Path(path_str).resolve()
     cfg_f = p / ".tm" / "config.json"
-    if not cfg_f.exists(): return JSONResponse({"error": f"not a trailmark project: {p}"}, 400)
+    if not cfg_f.exists(): return JSONResponse({"error": f"not a trackmark project: {p}"}, 400)
     try:
         tm.register(p, name or p.name)
         await push("projects", await asyncio.to_thread(get_projects_summary))
@@ -343,11 +344,11 @@ async def api_project_delete(r):
         return JSONResponse({"error": "Confirmation input does not match project name slug"}, 400)
     tm_dir = req_path / ".tm"
     if not tm_dir.exists():
-        return JSONResponse({"error": f"No .trailmark folder found at {req_path}"}, 400)
+        return JSONResponse({"error": f"No .tm folder found at {req_path}"}, 400)
     try:
         shutil.rmtree(tm_dir)
     except Exception as ex:
-        return JSONResponse({"error": f"Failed to delete .trailmark: {ex}"}, 500)
+        return JSONResponse({"error": f"Failed to delete .tm: {ex}"}, 500)
     await asyncio.to_thread(tm.unregister_project, req_path)
     global ROOT, CFG
     if ROOT and ROOT.resolve() == req_path.resolve():
@@ -371,6 +372,15 @@ async def api_state(r):
     if not root or not cfg:
         return JSONResponse({"name": "No Project", "plan": "", "phases": [], "log": [], "tickets": [], "agents": [], "doneByDay": {}, "warn": [], "setup": {"brief": False, "stack": False, "first_task": False}, "config": {**tm.DEF, "tm": "trackmark"}})
     return JSONResponse(await asyncio.to_thread(tm.state, root, cfg))
+async def api_resources(r):
+    root, cfg = resolve_project(r)
+    state_bytes = None
+    if root and cfg:
+        try: state_bytes = len(json.dumps(await asyncio.to_thread(tm.state, root, cfg)).encode("utf-8"))
+        except Exception: state_bytes = None
+    return JSONResponse(await asyncio.to_thread(resources.resources, root, state_bytes))
+
+
 async def api_files(r):
     root, cfg = resolve_project(r)
     return JSONResponse(await asyncio.to_thread(scan, root, cfg))
@@ -479,10 +489,30 @@ async def api_cfg(r):
             if "exclude" in b:
                 ex = b["exclude"].splitlines() if isinstance(b["exclude"], str) else b["exclude"]
                 cfg["exclude"] = [str(x).strip().replace("\\", "/") for x in ex if str(x).strip() and ".." not in str(x).split("/")][:200]; _stack["t"] = 0
+            if "agent_catalog" in b:
+                cfg["agent_catalog"] = tm.normalize_catalog(b["agent_catalog"])
+            if "commit_rules" in b:
+                cfg["commit_rules"] = commitrules.normalize_rules(b["commit_rules"])
+            if "scopes" in b:
+                sc = b["scopes"].split(",") if isinstance(b["scopes"], str) else b["scopes"]
+                cfg["scopes"] = [str(x).strip()[:40] for x in sc if str(x).strip()][:30]
+            if "precision" in b and b["precision"] in ("concise", "standard", "detailed"):
+                cfg["precision"] = b["precision"]
+            if "progress" in b and b["progress"] in ("evidence", "strict", "lightweight"):
+                cfg["progress"] = b["progress"]
+            if "work_hours" in b:
+                cfg["work_hours"] = max(1, min(24, int(b["work_hours"])))
+            if "agent_voice" in b and isinstance(b["agent_voice"], dict):
+                av = b["agent_voice"]
+                cfg["agent_voice"] = {
+                    "tone": str(av.get("tone", "direct"))[:32],
+                    "voice": str(av.get("voice", "concise"))[:32],
+                    "personality": str(av.get("personality", "pragmatic"))[:32],
+                }
         except (TypeError, ValueError) as e: return JSONResponse({"error": str(e)}, 400)
         with tm.lock(root): save_cfg(root, cfg)
         await push("state", await asyncio.to_thread(tm.state, root, cfg), project_root=root); asyncio.create_task(bg_map(False, root, cfg))
-    return JSONResponse({k: cfg[k] for k in ("name", "git_days", "port", "exclude", "terminal_mode") if k in cfg})
+    return JSONResponse({k: cfg[k] for k in ("name", "git_days", "port", "exclude", "terminal_mode", "commit_rules", "scopes", "precision", "progress", "work_hours", "agent_voice") if k in cfg})
 
 
 async def api_profile(r):
@@ -544,16 +574,57 @@ async def api_hooks(r):
     await push("state", await asyncio.to_thread(tm.state, root, cfg), project_root=root); return JSONResponse({"ok": ok, "hooks": tm.hook_state(root)}, 200 if ok else 400)
 
 
+async def api_agents(r):
+    root, cfg = resolve_project(r)
+    if not root: return JSONResponse(tm.default_catalog())
+    if r.method == "GET":
+        return JSONResponse({**tm.catalog_usage(tm.agent_catalog(cfg), {}), "metadata": tm.catalog_metadata()})
+    if r.headers.get("x-tm-token") != TOKEN: return JSONResponse({"error": "forbidden"}, 403)
+    b = await r.json()
+    data = b.get("catalog") if isinstance(b.get("catalog"), dict) else b
+    def save():
+        cat = tm.save_catalog(cfg, data)
+        save_cfg(root, cfg)
+        return cat
+    with tm.lock(root): cat = await asyncio.to_thread(save)
+    await push("state", await asyncio.to_thread(tm.state, root, cfg), project_root=root)
+    return JSONResponse({"ok": True, "catalog": cat, "metadata": tm.catalog_metadata()})
+
+
 async def api_tickets(r):
     root, _ = resolve_project(r)
     return JSONResponse(await asyncio.to_thread(tm.get_tickets, root) if root else [])
+
+
+async def api_tickets_triage(r):
+    root, _ = resolve_project(r)
+    return JSONResponse(await asyncio.to_thread(tm.ticket_alerts, root) if root else tm.ticket_triage([]))
 
 
 async def api_ticket_add(r):
     async def go(b, root, cfg):
         title = str(b.get("title", "")).strip()
         if not title: raise ValueError("ticket title required")
-        tm.add_ticket(root, title, b.get("priority", "P2"), b.get("sla"), b.get("agent", "user"), b.get("task", ""), b.get("category", "bug"))
+        known = {"title", "priority", "sla", "agent", "task", "category"}
+        ctx = {k: v for k, v in b.items() if k not in known}
+        tm.add_ticket(root, title, b.get("priority", "P2"), b.get("sla"), b.get("agent", "user"), b.get("task", ""), b.get("category", "bug"), **ctx)
+    return await guarded(r, go)
+
+
+async def api_ticket_update(r):
+    async def go(b, root, cfg):
+        tid = str(b.get("id", "")).strip()
+        if not tid: raise ValueError("ticket id required")
+        data = {k: v for k, v in b.items() if k not in ("id", "agent")}
+        tm.update_ticket(root, tid, agent=b.get("agent", "user"), **data)
+    return await guarded(r, go)
+
+
+async def api_ticket_comment(r):
+    async def go(b, root, cfg):
+        tid = str(b.get("id", "")).strip(); text = str(b.get("text", b.get("note", ""))).strip()
+        if not tid or not text: raise ValueError("ticket id and comment text required")
+        tm.add_ticket_comment(root, tid, text, b.get("agent", "user"))
     return await guarded(r, go)
 
 
@@ -562,7 +633,8 @@ async def api_ticket_resolve(r):
         tid = str(b.get("id", "")).strip()
         note = str(b.get("note", "")).strip()
         if not note: raise ValueError("resolution evidence note required")
-        tm.resolve_ticket(root, tid, note, b.get("task", ""), b.get("agent", "user"))
+        pass_keys = ("root_cause", "fix", "verification", "risk", "report")
+        tm.resolve_ticket(root, tid, note, b.get("task", ""), b.get("agent", "user"), **{k: b.get(k, "") for k in pass_keys})
     return await guarded(r, go)
 
 
@@ -673,9 +745,9 @@ async def events(r):
 
 
 # ---------------------------------------------------------------- terminal (loopback only, token + same-origin, capped, idle timeout)
-async def term_win(ws, root=None):
+async def term_win(ws, root=None, cfg=None):
     try: from winpty import PtyProcess
-    except ImportError: await ws.send_text("pywinpty missing - run through: uv run .tm/tool/trailmark.py serve\r\n"); return await ws.close()
+    except ImportError: await ws.send_text("pywinpty missing - run through: uv run trackmark serve\r\n"); return await ws.close()
     p_root = root or ROOT
     p = PtyProcess.spawn(os.environ.get("COMSPEC", "cmd.exe"), cwd=str(p_root), dimensions=(24, 80))
     async def pump():
@@ -685,7 +757,7 @@ async def term_win(ws, root=None):
     t = asyncio.create_task(pump())
     try:
         while True:
-            m = await asyncio.wait_for(ws.receive_text(), float(CFG.get("term_idle_min", 30)) * 60)
+            m = await asyncio.wait_for(ws.receive_text(), float((cfg or {}).get("term_idle_min", 30)) * 60)
             if m.startswith("\x01"): c, r_ = json.loads(m[1:]); p.setwinsize(r_, c)
             else: p.write(m)
     except Exception: pass
@@ -700,9 +772,12 @@ async def term(ws):
     tok_ok = ws.query_params.get("t") in (TOKEN, TOKENS.get("terminal")) or bool(TOKENS.get("terminal") and f"tm_terminal={TOKENS.get('terminal')}" in ws.headers.get("cookie", ""))
     ok = (c_cfg.get("terminal", False) and c_cfg.get("terminal_mode", "off") == "rw" and c_cfg.get("host", "127.0.0.1") in ("127.0.0.1", "localhost", "::1") and os.environ.get("TM_TERMINAL") != "0"
           and tok_ok and ws.headers.get("origin", "").split("//")[-1] == ws.headers.get("host"))
-    if not ok or len(TERMS) >= int(c_cfg.get("term_max", 3)): return await ws.close(1008)
+    project_key = str(root.resolve()) if root else ""
+    active_for_project = sum(1 for session in TERMS if getattr(session, "tm_project", "") == project_key)
+    if not ok or active_for_project >= int(c_cfg.get("term_max", 3)): return await ws.close(1008)
+    ws.tm_project = project_key
     await ws.accept(); TERMS.add(ws)
-    if os.name == "nt": return await term_win(ws, root)
+    if os.name == "nt": return await term_win(ws, root, c_cfg)
     import fcntl, pty, signal, termios
     pid, fd = pty.fork()
     if pid == 0:
@@ -732,7 +807,7 @@ async def life(app):
     t = asyncio.create_task(watch()); yield; t.cancel()
 
 
-def guarded_app(port: int, *, terminal: bool = False, extra_hosts: frozenset[str] = frozenset()):
+def guarded_app(port: int, *, terminal: bool = True, extra_hosts: frozenset[str] = frozenset()):
     global TOKENS, TOKEN
     TOKENS = new_tokens(terminal=terminal)
     TOKEN = TOKENS["control"]
@@ -742,12 +817,12 @@ def guarded_app(port: int, *, terminal: bool = False, extra_hosts: frozenset[str
 app = Starlette(
     routes=[Route("/healthz", healthz), Route("/", index), Route("/api/projects", api_projects), Route("/api/project/select", api_project_select, methods=["POST"]),
             Route("/api/project/delete", api_project_delete, methods=["POST"]), Route("/api/register", api_register, methods=["POST", "GET"]),
-            Route("/api/state", api_state), Route("/api/files", api_files), Route("/api/config", api_cfg, methods=["GET", "PUT"]), Route("/api/graph", api_graph), Route("/api/map/rebuild", api_map_rebuild, methods=["POST"]), Route("/api/prompt", api_prompt), Route("/api/hooks", api_hooks, methods=["POST"]),
+            Route("/api/state", api_state), Route("/api/resources", api_resources), Route("/api/files", api_files), Route("/api/config", api_cfg, methods=["GET", "PUT"]), Route("/api/graph", api_graph), Route("/api/map/rebuild", api_map_rebuild, methods=["POST"]), Route("/api/prompt", api_prompt), Route("/api/hooks", api_hooks, methods=["POST"]),
             Route("/api/stack", api_stack), Route("/api/dev", api_dev), Route("/api/history", api_history), Route("/api/plan_at", api_plan_at), Route("/api/forge", api_forge), Route("/api/docs", api_docs), Route("/api/log", api_log),
-            Route("/api/run", api_run, methods=["POST"]), Route("/api/run_stop", api_run_stop, methods=["POST"]), Route("/api/runs", api_runs),
+            Route("/api/run", api_run, methods=["POST"]), Route("/api/run_stop", api_run_stop, methods=["POST"]), Route("/api/runs", api_runs), Route("/api/agents", api_agents, methods=["GET", "PUT"]),
             Route("/api/profile", api_profile, methods=["PUT"]), Route("/api/brief", api_brief, methods=["PUT"]), Route("/api/milestone", api_milestone, methods=["POST"]), Route("/api/schedule/adjust", api_schedule_adjust, methods=["POST"]),
             Route("/api/task", api_task, methods=["POST"]), Route("/api/phase", api_phase, methods=["POST"]), Route("/api/task_state", api_task_state, methods=["POST"]),
-            Route("/api/tickets", api_tickets), Route("/api/ticket", api_ticket_add, methods=["POST"]), Route("/api/ticket/resolve", api_ticket_resolve, methods=["POST"]), Route("/api/ticket/state", api_ticket_state, methods=["POST"]),
+            Route("/api/tickets", api_tickets), Route("/api/tickets/triage", api_tickets_triage), Route("/api/ticket", api_ticket_add, methods=["POST"]), Route("/api/ticket/update", api_ticket_update, methods=["POST"]), Route("/api/ticket/comment", api_ticket_comment, methods=["POST"]), Route("/api/ticket/resolve", api_ticket_resolve, methods=["POST"]), Route("/api/ticket/state", api_ticket_state, methods=["POST"]),
             Route("/events", events), Mount("/assets", CachedStaticFiles(directory=HERE / "assets", cache_control="no-cache"), name="assets"), Mount("/vendor", CachedStaticFiles(directory=HERE / "vendor", cache_control="public, max-age=86400"), name="vendor"), WebSocketRoute("/ws/term", term),
             Route("/p/{project_name:path}", index), Route("/{project_name:path}", index)],
     middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]"])], lifespan=life)

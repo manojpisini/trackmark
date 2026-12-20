@@ -17,5 +17,5 @@ TrackMark serves a **single-port multi-project hub** on `127.0.0.1:8765` with is
 7. **Git:** Interactive repository controls, commit-message rule enforcement toggle, 6/12-month activity heatmap, multi-branch commit graph, tags & releases, churn hotspots (`+`/`-`), and GitHub (`gh`) / GitLab (`glab`) PR & CI status.
 8. **Files:** Zoomable D3 treemap (colour by file type, language, or folder) and interactive file tree with one-click exclusions.
 9. **Map:** Precomputed Cytoscape dependency graph (`.tm/MAP.json`) with confidence labels (`exact AST` vs `heuristic`), cycle detection, architecture rule violations, fan-in/fan-out, and orphan detection.
-10. **Terminal:** Tabbed interactive PTY shells (when started with `tm serve --terminal`) plus a read-only activity log stream (`ro` mode).
+10. **Terminal:** Tabbed interactive PTY shells and a read-only activity log stream (`ro` mode), controlled per project from Settings → Dashboard without restarting.
 11. **Settings:** Profile & stack re-detection, Light/Dark/Auto theme + accent colour, Scope & exclusions, Dashboard/Terminal mode, Danger Zone (delete dashboard), and the **Shortcuts & Agent Cheat-Sheet**.
