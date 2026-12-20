@@ -32,6 +32,8 @@ def serve(root, cfg, a, hub_view=False):
 
     if not a.port and is_trackmark_server(host, target_port):
         hub = load_hub_info()
+        if getattr(a, "terminal", False) and not hub.get("terminal_enabled", True):
+            sys.exit("active TrackMark dashboard was not started with terminal support")
         ctrl = hub.get("control", "")
         if has_plan:
             try: register(root, proj_name, port=target_port)
