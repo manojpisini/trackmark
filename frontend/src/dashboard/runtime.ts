@@ -483,30 +483,82 @@ return`<div class="bar2"><input type="search" data-ui="q" placeholder="filter ta
 ${ui.addphase?`<div class="c" style="margin-bottom:10px"><h3>${ic("plus")}New phase</h3><div class="addf" style="border:0;padding:0;background:none;grid-template-columns:90px 1fr 1fr 90px auto auto"><input data-ui="pi" placeholder="${nextP}" value="${e(ui.pi)}" aria-label="phase id"><input data-ui="pt" placeholder="title" value="${e(ui.pt)}" aria-label="phase title"><input data-ui="px" placeholder="exit criteria (measurable)" value="${e(ui.px)}" aria-label="exit criteria"><input data-ui="pe" placeholder="est 2 d" value="${e(ui.pe)}" aria-label="estimate"><button class="pri" data-act="addphasego" data-id="${nextP}">create</button><button class="gh2" data-act="addcancel">cancel</button></div></div>`:""}`+
 P.map(p=>{const ts_=p.tasks.filter(show);if(!ts_.length&&(q||ui.f!=="all"||ui.fo)&&ui.addph!==p.id)return"";const k={done:0,wip:0,blocked:0,open:0};p.tasks.forEach(t=>k[t.s]++);const est=p.tasks.reduce((a,t)=>a+(t.est||0),0);
 return`<details class="ph" data-k="p-${e(p.id)}"${p.tasks.some(t=>t.s==="wip")||ui.addph===p.id?" open":""}><summary><span class="ptag">${e(p.id)}</span><span class="phead"><b>${e(p.title)}</b> ${origin(p.src)}<span class="n" style="display:inline;margin-left:8px">${p.exit?"exit: "+cd(p.exit):""}</span></span><div class="ph-bar">${seg(k.done,k.wip,k.blocked,p.tasks.length)}</div><span class="mono ph-count">${k.done}/${p.tasks.length}</span><span class="ph-est">${est?`<span class="chip">${+est.toFixed(1)}h</span>`:""}</span><button class="gh2 ph-add" data-act="addat" data-ph="${e(p.id)}">${ic("plus")}task</button></summary>${srt(ts_).map(t=>row(p,t)+(ui.addph===p.id&&ui.addat===t.id?addf(p,t.id):"")).join("")}${ui.addph===p.id&&!ui.addat?addf(p,""):""}</details>`}).join("")||'<div class="c m">No matching tasks.</div>'},
-tickets:()=>{const curView=(window.ui&&window.ui.ticketView)||ui.ticketView||"tickets";const D=window.DOCS||{};const q=(ui.tq||"").toLowerCase(),f=ui.tf||"all",p_filt=ui.tp||"all";
+tickets:()=>{const curView=(window.ui&&window.ui.ticketView)||ui.ticketView||"tickets";const D=window.DOCS||{};const q=(ui.tq||"").toLowerCase(),f=ui.tf||"all",p_filt=ui.tp||"all",tgroup=ui.triageGroup||"all";
+const TA=S.ticketAlerts||{alerts:[],groups:{}};const ALERTS=TA.alerts||[];const GR=TA.groups||{};
 const list=(S.tickets||[]).filter(t=>{
   if(f==="active"&&t.status!=="open"&&t.status!=="wip")return false;
   if(f!=="all"&&f!=="active"&&t.status!==f)return false;
   if(p_filt!=="all"&&t.priority!==p_filt)return false;
-  if(q&&!(t.id+" "+t.title+" "+t.evidence+" "+(t.task||"")).toLowerCase().includes(q))return false;
+  if(q&&!(t.id+" "+t.title+" "+(t.evidence||"")+" "+(t.task||"")+" "+(t.description||"")+" "+((t.scope||{}).impact||"")).toLowerCase().includes(q))return false;
   return true;
 });
 const prio_cls={P0:"b",P1:"w",P2:"a",P3:"m"};
+const tk=id=>(S.tickets||[]).find(t=>t.id===id);
+const sla_badge=t=>t.sla_status==="breached"?`<span class="chip b s-late" title="SLA Breached">⚠️ ${e(t.rem)}</span>`:t.sla_status==="at-risk"?`<span class="chip w s-at-risk" title="SLA At Risk (<20% left)">⏳ ${e(t.rem)}</span>`:t.sla_status==="met"?`<span class="chip ok s-done" title="SLA Met">✓ SLA met</span>`:`<span class="chip ok s-on-track" title="SLA On Track">✓ ${e(t.rem)}</span>`;
 const viewBar=`<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px">
   <div class="seg" role="group" aria-label="ticket view">
     <button type="button" class="${curView==='tickets'?'on':''}" data-act="ticket-view" data-v="tickets">${ic("tickets")} SLA Tickets (${(S.tickets||[]).length})</button>
-    <button type="button" class="${curView==='blockers'?'on':''}" data-act="ticket-view" data-v="blockers">${ic("bug")} Blockers Register</button>
+    <button type="button" class="${curView==='triage'?'on':''}" data-act="ticket-view" data-v="triage">${ic("bug")} Triage Alerts${ALERTS.length?` <small class="${TA.breached?'b':'w'}">${ALERTS.length}</small>`:""}</button>
+    <button type="button" class="${curView==='blockers'?'on':''}" data-act="ticket-view" data-v="blockers">${ic("x")} Blockers Register</button>
   </div>
-  ${curView==='tickets'?`<button class="pri" data-act="ticket-add">${ic("plus")}New Ticket</button>`:`<span class="m mono" style="font-size:11.5px">.tm/docs/BLOCKERS.md</span>`}
+  ${curView==='blockers'?`<span class="m mono" style="font-size:11.5px">.tm/docs/BLOCKERS.md</span>`:`<button class="pri" data-act="ticket-add">${ic("plus")}New Ticket</button>`}
 </div>`;
+const alertBanner=ALERTS.length?`<div class="c warn" role="alert" style="margin-bottom:10px;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap"><div style="flex:1;min-width:240px"><b>${ALERTS.length} unresolved ticket alert${ALERTS.length===1?"":"s"}</b><div class="m" style="font-size:11.5px;margin-top:3px">${ALERTS.slice(0,3).map(a=>`<div>${e(a.message)}</div>`).join("")}${ALERTS.length>3?`<div>+${ALERTS.length-3} more…</div>`:""}</div></div><button class="gh2 sm" data-act="ticket-view" data-v="triage">Open triage</button></div>`:"";
+const ctxBlock=t=>{const sc=t.scope||{},ex=t.extra||{},exK=Object.keys(ex);return`<div class="g two" style="margin-top:8px;gap:8px 14px">
+  <div><span class="m" style="font-size:10.5px;text-transform:uppercase">What happened</span><div style="white-space:pre-wrap">${e(t.description)||'<span class="m">not captured yet</span>'}</div></div>
+  <div><span class="m" style="font-size:10.5px;text-transform:uppercase">Affected scope</span><div>${e(sc.impact)||'<span class="m">not captured yet</span>'}${(sc.components||[]).length?` <span class="chip">${e((sc.components||[]).join(", "))}</span>`:""}${(sc.files||[]).length?` <span class="chip">${e((sc.files||[]).join(", "))}</span>`:""}${sc.environment?` <span class="chip">${e(sc.environment)}</span>`:""}${sc.version?` <span class="chip">${e(sc.version)}</span>`:""}</div></div>
+  <div><span class="m" style="font-size:10.5px;text-transform:uppercase">Why it matters</span><div style="white-space:pre-wrap">${e(t.rationale)||'<span class="m">not captured yet</span>'}</div></div>
+  <div><span class="m" style="font-size:10.5px;text-transform:uppercase">How to reproduce</span><div style="white-space:pre-wrap">${e(t.repro)||'<span class="m">not captured yet</span>'}</div></div>
+  <div><span class="m" style="font-size:10.5px;text-transform:uppercase">Who / when</span><div>${e(t.reporter||t.by||"agent")} · observed ${e(t.observed_at||t.created)} · created ${e(t.created)}</div></div>
+  <div><span class="m" style="font-size:10.5px;text-transform:uppercase">Custom fields</span><div>${exK.length?exK.map(k=>`<span class="chip">${e(k)}: ${e(ex[k])}</span>`).join(" "):'<span class="m">none</span>'}</div></div>
+</div>`};
+const detailHtml=t=>{if(!t)return"";return`<div class="c hl" style="margin-bottom:10px">
+  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">${ic("tickets")}${e(t.id)} · ${e(t.title)}</h3><span class="chip ${t.status==="resolved"?"ok":t.status==="wip"?"w":"m"}">${e(t.status)}</span><b class="${prio_cls[t.priority]||'m'} mono">${e(t.priority)}</b>${sla_badge(t)}<span class="sp"></span><button class="gh2 sm" data-act="ticket-close">Close</button></div>
+  ${ctxBlock(t)}
+  <div class="g two" style="margin-top:12px;gap:12px">
+    <div><h4 style="margin:0 0 4px">Timeline (${(t.timeline||[]).length})</h4><div class="m" style="font-size:11.5px;max-height:170px;overflow:auto">${(t.timeline||[]).map(ev=>`<div style="padding:3px 0;border-bottom:1px solid var(--l)"><b>${e(ev.event)}</b> · ${e(ev.at)} · ${e(ev.by)}<div style="white-space:pre-wrap">${e(ev.detail)}</div></div>`).join("")||'<span class="m">No events yet</span>'}</div></div>
+    <div><h4 style="margin:0 0 4px">Comments (${(t.comments||[]).length})</h4><div class="m" style="font-size:11.5px;max-height:170px;overflow:auto">${(t.comments||[]).map(c=>`<div style="padding:3px 0;border-bottom:1px solid var(--l)"><b>${e(c.by)}</b> · ${e(c.at)}<div style="white-space:pre-wrap">${e(c.text)}</div></div>`).join("")||'<span class="m">No comments yet</span>'}</div></div>
+  </div>
+  ${t.resolution?`<div class="n ok" style="margin-top:10px;white-space:pre-wrap"><b>Resolution report</b>\n${e(t.resolution.report||t.evidence||"")}</div>`:t.evidence?`<div class="n ok" style="margin-top:10px;white-space:pre-wrap"><b>Resolution:</b> ${e(t.evidence)}</div>`:""}
+  <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+    ${t.status!=="resolved"&&t.status!=="closed"?`<button class="gh2 sm" data-act="ticket-edit" data-id="${e(t.id)}">${ic("settings")}Edit context</button><button class="gh2 sm" data-act="ticket-comment" data-id="${e(t.id)}">${ic("plus")}Add comment</button>`:""}
+    ${t.status==="open"?`<button class="gh2 sm" data-act="ticket-wip" data-id="${e(t.id)}">Start</button>`:""}
+    ${t.status!=="resolved"&&t.status!=="closed"?`<button class="cmd sm" data-act="ticket-resolve" data-id="${e(t.id)}">Resolve</button>`:""}
+  </div>
+</div>`};
 if(curView==="blockers"){
   if(!window.DOCS){
     return viewBar + `<div class="c m" style="padding:32px 16px;text-align:center"><div style="font-size:24px;margin-bottom:6px">${ic("bug")}</div><b>Loading blockers data…</b></div>`;
   }
   return viewBar + renderBlockers((D["BLOCKERS.md"]&&D["BLOCKERS.md"].text)||"");
 }
+if(curView==="triage"){
+  const groups=[["breached","Breached SLAs","b"],["at-risk","At risk","w"],["awaiting_user","Awaiting user","w"],["needs_context","Needs context","m"],["unassigned","Unassigned","m"]];
+  const ids=ALERTS.map(a=>a.ticket);
+  let shown=(S.tickets||[]).filter(t=>ids.includes(t.id));
+  if(tgroup!=="all"){const allowed=new Set(GR[tgroup]||[]);shown=shown.filter(t=>allowed.has(t.id))}
+  return viewBar+alertBanner+`<div class="g k">
+    ${kpi("unresolved",TA.unresolved||0,TA.unresolved?"w":"")}
+    ${kpi("breached SLAs",TA.breached||0,TA.breached?"b":"")}
+    ${kpi("at risk",TA.at_risk||0,TA.at_risk?"w":"")}
+    ${kpi("awaiting user",TA.awaiting_user||0,TA.awaiting_user?"w":"")}
+    ${kpi("needs context",TA.needs_context||0,TA.needs_context?"m":"")}
+  </div>
+  <div class="seg" role="group" aria-label="triage filter" style="margin-top:10px;flex-wrap:wrap">
+    <button type="button" class="${tgroup==='all'?'on':''}" data-act="triage-group" data-v="all">All alerts (${shown.length})</button>
+    ${groups.map(g=>`<button type="button" class="${tgroup===g[0]?'on':''}" data-act="triage-group" data-v="${g[0]}">${g[1]} (${(GR[g[0]]||[]).length})</button>`).join("")}
+  </div>
+  ${detailHtml(ui.ticketSel?tk(ui.ticketSel):null)}
+  <div class="c hl" style="margin-top:10px"><h3>${ic("bug")}Unresolved ticket triage</h3>
+    ${shown.length?shown.map(t=>{const al=ALERTS.find(a=>a.ticket===t.id);return`<div class="tk" style="grid-template-columns:24px 64px 46px 1fr auto;align-items:center;padding:8px 12px">
+      <span class="st">${t.status==="wip"?"◐":"○"}</span><code>${e(t.id)}</code><b class="${prio_cls[t.priority]||'m'} mono">${e(t.priority)}</b>
+      <div style="min-width:0"><div style="font-weight:600">${e(t.title)}</div><div class="m" style="font-size:11px">${e(al?al.message:"Unresolved ticket")}${(t.scope||{}).impact?` · scope: ${e(t.scope.impact)}`:""}</div></div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${sla_badge(t)}<button class="gh2 sm" data-act="ticket-open" data-id="${e(t.id)}">Details</button><button class="cmd sm" data-act="ticket-resolve" data-id="${e(t.id)}">Resolve</button></div>
+    </div>`}).join(""):`<p class="m">No unresolved tickets in this triage group.</p>`}
+  </div>`;
+}
 const emptyTickets = `<div style="padding:36px 16px;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center"><div style="font-size:26px;margin-bottom:8px">${ic("tickets")}</div><b style="font-size:13px;color:var(--t)">No Tickets Found</b><p class="m" style="margin:6px auto 14px;font-size:12px;max-width:440px">${q||f!=="all"||p_filt!=="all"?"No tickets matched your filter criteria.":"No tickets have been recorded yet. Track bugs, tasks, or SLA timers with automated breach warnings."}</p>${!ui.addticket?`<button class="pri sm" data-act="ticket-add" style="align-self:center;display:inline-flex;width:fit-content;margin:0 auto;padding:6px 16px">${ic("plus")}Create Ticket</button>`:""}</div>`;
-return viewBar+`<div class="g k">
+return viewBar+alertBanner+`<div class="g k">
   ${kpi("active tickets",tk_open+tk_wip,tk_breached?"b":tk_atrisk?"w":"")}
   ${kpi("open",tk_open,"")}
   ${kpi("in progress",tk_wip,"w")}
@@ -524,6 +576,7 @@ return viewBar+`<div class="g k">
   <span class="sp"></span>
   <button class="pri" data-act="ticket-add">${ic("plus")}New Ticket</button>
 </div>
+${detailHtml(ui.ticketSel?tk(ui.ticketSel):null)}
 ${ui.addticket?`<div class="c hl" style="margin-bottom:10px">
   <h3>${ic("plus")}Create Ticket with SLA Target</h3>
   <div class="g two" style="margin-top:6px">
@@ -548,6 +601,11 @@ ${ui.addticket?`<div class="c hl" style="margin-bottom:10px">
     </label>
     <label>Custom SLA override (optional)<input data-ui="nt_sla" placeholder="e.g. 12h, 48h, 5d" value="${e(ui.nt_sla||"")}"></label>
     <label>Linked Task ID (optional)<input data-ui="nt_task" placeholder="e.g. P1.02" value="${e(ui.nt_task||"")}"></label>
+    <label>Reporter (who)<input data-ui="nt_reporter" placeholder="name or email" value="${e(ui.nt_reporter||"")}"></label>
+    <label>Affected scope (what/which)<input data-ui="nt_scope" placeholder="e.g. auth/session, checkout, staging" value="${e(ui.nt_scope||"")}"></label>
+    <label style="grid-column:1/-1">Description (what happened)<textarea data-ui="nt_desc" rows="2" placeholder="Observed behavior and impact">${e(ui.nt_desc||"")}</textarea></label>
+    <label>Rationale (why it matters)<input data-ui="nt_rationale" placeholder="e.g. Blocks signups on staging" value="${e(ui.nt_rationale||"")}"></label>
+    <label>Reproduce / how (optional)<input data-ui="nt_repro" placeholder="Steps or command" value="${e(ui.nt_repro||"")}"></label>
   </div>
   <div style="display:flex;gap:8px;margin-top:8px">
     <button class="pri" data-act="ticket-add-go">Create Ticket</button>
@@ -557,27 +615,26 @@ ${ui.addticket?`<div class="c hl" style="margin-bottom:10px">
 <div class="c hl" style="margin-top:10px">
   <h3>${ic("tickets")}Tickets Register &amp; SLA Status</h3>
   ${list.length?list.map(t=>{
-    const sla_badge = t.sla_status==="breached"?`<span class="chip b s-late" title="SLA Breached">⚠️ ${e(t.rem)}</span>`:
-                      t.sla_status==="at-risk"?`<span class="chip w s-at-risk" title="SLA At Risk (<20% left)">⏳ ${e(t.rem)}</span>`:
-                      t.sla_status==="met"?`<span class="chip ok s-done" title="SLA Met">✓ SLA met</span>`:
-                      `<span class="chip ok s-on-track" title="SLA On Track">✓ ${e(t.rem)}</span>`;
+    const missing=(t.description?0:1)+(((t.scope||{}).impact||(t.scope||{}).components||[]).length?0:1)+(t.rationale?0:1);
     return`<div class="tk ${t.status==="resolved"?"done":t.status==="wip"?"wip":""}" style="grid-template-columns:24px 68px 46px 1fr auto;align-items:center;padding:8px 12px">
       <span class="st">${t.status==="resolved"?"●":t.status==="wip"?"◐":"○"}</span>
       <code>${e(t.id)}</code>
       <b class="${prio_cls[t.priority]||'m'} mono">${e(t.priority)}</b>
       <div style="min-width:0;overflow:hidden">
-        <div style="font-weight:600">${e(t.title)} ${t.task?`<span class="chip">${e(t.task)}</span>`:""}</div>
+        <div style="font-weight:600">${e(t.title)} ${t.task?`<span class="chip">${e(t.task)}</span>`:""}${(t.scope||{}).impact?`<span class="chip">${e(t.scope.impact)}</span>`:""}${(t.comments||[]).length?`<span class="chip">${t.comments.length} comment${t.comments.length===1?"":"s"}</span>`:""}${t.status!=="resolved"&&t.status!=="closed"&&missing?`<span class="chip w">${missing} context gap${missing===1?"":"s"}</span>`:""}</div>
         <div class="m" style="font-size:11px;margin-top:2px">Created ${e(t.created)} by <b>${e(t.by||'agent')}</b> · Target: ${e(t.target)} (${e(t.sla)})${t.resolved?" · Resolved: "+e(t.resolved):""}</div>
+        ${t.description?`<div class="m" style="margin-top:3px;font-size:11.5px">${e(t.description)}</div>`:""}
         ${t.evidence?`<div class="n ok" style="margin-top:3px;font-size:11.5px"><b>Resolution:</b> ${cd(t.evidence)}</div>`:""}
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        ${sla_badge}
+        ${sla_badge(t)}
         <span class="chip ${t.status==="resolved"?"ok":t.status==="wip"?"w":"m"}">${e(t.status)}</span>
-        ${t.status!=="resolved"?`
-          <div class="btns">
-            ${t.status!=="wip"?`<button class="gh2 sm" data-act="ticket-wip" data-id="${e(t.id)}">Start</button>`:""}
-            <button class="cmd sm" data-act="ticket-resolve" data-id="${e(t.id)}" title="Resolve ticket with evidence note">Resolve</button>
-          </div>`:""}
+        <div class="btns">
+          <button class="gh2 sm" data-act="ticket-open" data-id="${e(t.id)}">Details</button>
+          ${t.status!=="resolved"&&t.status!=="closed"?`<button class="gh2 sm" data-act="ticket-edit" data-id="${e(t.id)}">Edit</button>`:""}
+          ${t.status!=="resolved"&&t.status!=="closed"&&t.status!=="wip"?`<button class="gh2 sm" data-act="ticket-wip" data-id="${e(t.id)}">Start</button>`:""}
+          ${t.status!=="resolved"&&t.status!=="closed"?`<button class="cmd sm" data-act="ticket-resolve" data-id="${e(t.id)}" title="Resolve ticket with evidence note">Resolve</button>`:""}
+        </div>
       </div>
     </div>`}).join(""):emptyTickets}
 </div>`},
@@ -861,7 +918,7 @@ let m;if(m=l.match(/^(#{1,4})\s+(.*)/)){h+=`<h${m[1].length+2}>${cd(m[2])}</h${m
 if(/^\s*([-*+]|\d+\.)\s+/.test(l)){const ol=/^\s*\d+\./.test(l),it=[];while(i<L.length&&/^\s*([-*+]|\d+\.)\s+/.test(L[i]))it.push(L[i++].replace(/^\s*([-*+]|\d+\.)\s+/,""));h+=`<${ol?"ol":"ul"}>${it.map(x=>{const c=x.match(/^\[([ xX])\]\s+(.*)/);return`<li>${c?`<span class="cb ${c[1]===" "?"":"on"}">${c[1]===" "?"○":"●"}</span> ${cd(c[2])}`:cd(x)}</li>`}).join("")}</${ol?"ol":"ul"}>`;continue}
 if(/^>\s?/.test(l)){const q=[];while(i<L.length&&/^>\s?/.test(L[i]))q.push(L[i++].replace(/^>\s?/,""));h+=`<blockquote>${cd(q.join(" "))}</blockquote>`;continue}
 if(!l.trim()){i++;continue}const p=[];while(i<L.length&&L[i].trim()&&!/^(#{1,4}\s|```|\s*([-*+]|\d+\.)\s|>|\s*\|)/.test(L[i]))p.push(L[i++]);if(!p.length)p.push(L[i++]);h+=`<p>${cd(p.join(" "))}</p>`}return h}
-window.RUNS={};window.LOGD={};window.LX=new Set();window.THEMEEFF="light";let LASTP="",LASTG="",SNAP=null,S=null,ui={tab:"overview",logView:"logs",ticketView:"tickets",clockMode:"local",pq:"",projMenu:false,q:"",f:"all",hide:false,theme:"light",accent:0,live:false,sort:"id",fo:"",la:"",ll:"",lq:"",mq:"",ml:"preset",miso:false,mlab:true,mlevel:"auto",mfocus:"",tmc:"type",tmroot:"",ss:"profile",cm:"",nb:"",ntag:"",bs:"",nt:"",ne:"",na:"",pi:"",pt:"",px:"",pe:"",addph:"",addat:"",addphase:false,hr:"52",doc:"",tq:"",tf:"all",tp:"all",addticket:false,nt_title:"",nt_prio:"P2",nt_sla:"",nt_task:"",depq:"",depCat:"all",depType:"all",docRaw:false};
+window.RUNS={};window.LOGD={};window.LX=new Set();window.THEMEEFF="light";let LASTP="",LASTG="",SNAP=null,S=null,ui={tab:"overview",logView:"logs",ticketView:"tickets",clockMode:"local",pq:"",projMenu:false,q:"",f:"all",hide:false,theme:"light",accent:0,live:false,sort:"id",fo:"",la:"",ll:"",lq:"",mq:"",ml:"preset",miso:false,mlab:true,mlevel:"auto",mfocus:"",tmc:"type",tmroot:"",ss:"profile",cm:"",nb:"",ntag:"",bs:"",nt:"",ne:"",na:"",pi:"",pt:"",px:"",pe:"",addph:"",addat:"",addphase:false,hr:"52",doc:"",tq:"",tf:"all",tp:"all",triageGroup:"all",ticketSel:"",addticket:false,nt_title:"",nt_prio:"P2",nt_sla:"",nt_task:"",nt_desc:"",nt_scope:"",nt_rationale:"",nt_reporter:"",nt_repro:"",depq:"",depCat:"all",depType:"all",docRaw:false};
 try{Object.assign(ui,JSON.parse(localStorage.getItem("tm-ui")||"{}"),{live:false})}catch(x){};window.ui=ui;
 const getProjSlug=()=>{
   try {
@@ -1287,11 +1344,42 @@ else if(a==="hook-on"){const r=await api("POST","/api/hooks",{action:"install"})
 else if(a==="prompt"){try{const j=await(await fetch(apiProjUrl("/api/prompt"))).json();await navigator.clipboard.writeText(j.text);toast("planning prompt copied ("+Math.round(j.text.length/1000)+"k characters)")}catch(z){toast("copy failed")}}
 else if(a==="ticket-add"){ui.addticket=true;paint()}
 else if(a==="ticket-add-cancel"){ui.addticket=false;paint()}
+else if(a==="ticket-open"){ui.ticketSel=b.dataset.id||"";save();paint()}
+else if(a==="ticket-close"){ui.ticketSel="";save();paint()}
+else if(a==="triage-group"){ui.triageGroup=b.dataset.v||"all";save();paint()}
 else if(a==="ticket-add-go"){
   const title=(ui.nt_title||"").trim();
   if(!title)return toast("ticket title required");
-  const[ok,er]=await api("POST","/api/ticket",{title,priority:ui.nt_prio||"P2",category:ui.nt_cat||"bug",sla:ui.nt_sla||"",task:ui.nt_task||""});
-  if(ok){ui.addticket=false;ui.nt_title="";ui.nt_cat="bug";ui.nt_sla="";ui.nt_task="";toast("ticket created with SLA target")}else toast("✗ "+er)
+  const[ok,er]=await api("POST","/api/ticket",{title,priority:ui.nt_prio||"P2",category:ui.nt_cat||"bug",sla:ui.nt_sla||"",task:ui.nt_task||"",description:ui.nt_desc||"",scope:ui.nt_scope||"",rationale:ui.nt_rationale||"",reporter:ui.nt_reporter||"",repro:ui.nt_repro||""});
+  if(ok){ui.addticket=false;ui.nt_title="";ui.nt_cat="bug";ui.nt_sla="";ui.nt_task="";ui.nt_desc="";ui.nt_scope="";ui.nt_rationale="";ui.nt_reporter="";ui.nt_repro="";toast("ticket created with SLA target")}else toast("✗ "+er)
+}
+else if(a==="ticket-edit"){
+  const tid=b.dataset.id,t=(S.tickets||[]).find(x=>x.id===tid)||{};const sc=t.scope||{};
+  const res=await openFormModal({
+    title:"Edit Ticket "+tid+" Context",sub:"Capture only what is known — leave unknown fields blank, they remain open.",
+    submitText:"Save ticket",fields:[
+      {name:"description",label:"What happened",type:"textarea",value:t.description||""},
+      {name:"scope",label:"Affected scope (what/which)",value:sc.impact||"",placeholder:"component, flow, environment or users"},
+      {name:"components",label:"Components (comma separated)",value:(sc.components||[]).join(", ")},
+      {name:"files",label:"Affected files (comma separated)",value:(sc.files||[]).join(", "),placeholder:"src/auth.py, tests/test_auth.py"},
+      {name:"rationale",label:"Why it matters / impact rationale",type:"textarea",value:t.rationale||""},
+      {name:"repro",label:"How to reproduce",type:"textarea",value:t.repro||""},
+      {name:"reporter",label:"Reporter (who)",value:t.reporter||""},
+      {name:"awaiting",label:"Waiting on user? (blank/yes/user or note)",value:(t.extra||{}).awaiting||""},
+      {name:"fields",label:"Custom fields (one key=value per line)",type:"textarea",value:Object.entries(t.extra||{}).filter(([k])=>k!=="awaiting").map(([k,v])=>k+"="+v).join("\n")}
+    ]});
+  if(!res)return;
+  const fieldsObj={};String(res.fields||"").split(/\r?\n/).map(s=>s.trim()).filter(Boolean).forEach(s=>{const i=s.indexOf("=");if(i>0)fieldsObj[s.slice(0,i).trim()]=s.slice(i+1).trim()});
+  const awaiting=String(res.awaiting||"").trim();if(awaiting)fieldsObj.awaiting=awaiting;
+  const[ok,er]=await api("POST","/api/ticket/update",{id:tid,description:res.description,scope:res.scope,components:res.components,files:res.files,rationale:res.rationale,repro:res.repro,reporter:res.reporter,fields:fieldsObj});
+  toast(ok?"Ticket "+tid+" context updated":"✗ "+er)
+}
+else if(a==="ticket-comment"){
+  const tid=b.dataset.id;
+  const res=await openFormModal({title:"Comment on "+tid,sub:"Visible in the ticket timeline and audit log",submitText:"Add comment",fields:[{name:"text",label:"Comment",type:"textarea",required:true,placeholder:"Share findings, decisions, or next steps"}]});
+  if(!res||!String(res.text||"").trim())return;
+  const[ok,er]=await api("POST","/api/ticket/comment",{id:tid,text:res.text});
+  toast(ok?"Comment added":"✗ "+er)
 }
 else if(a==="ticket-wip"){
   const tid=b.dataset.id;
@@ -1302,7 +1390,7 @@ else if(a==="ticket-resolve"){
   const tid=b.dataset.id;
   const res=await openFormModal({
     title:"Resolve Ticket "+tid,
-    sub:"Provide verification evidence and optional linked task or commit",
+    sub:"Provide verification evidence; optional root cause, fix and risk become the resolution report",
     submitText:"Resolve Ticket",
     fields:[
       {
@@ -1312,6 +1400,30 @@ else if(a==="ticket-resolve"){
         required:true,
         placeholder:"What was tested / verified? (e.g. Ran test suite; verified zero regressions)",
         hint:"Resolution evidence note is required for audit trail."
+      },
+      {
+        name:"root_cause",
+        label:"Root cause (optional)",
+        type:"text",
+        placeholder:"e.g. Cookie path ignored the base URL prefix"
+      },
+      {
+        name:"fix",
+        label:"Fix applied (optional)",
+        type:"text",
+        placeholder:"e.g. Normalize the cookie path before setting it"
+      },
+      {
+        name:"verification",
+        label:"Verification run (optional)",
+        type:"text",
+        placeholder:"e.g. pytest -q -> 35 passed"
+      },
+      {
+        name:"risk",
+        label:"Residual risk (optional)",
+        type:"text",
+        placeholder:"e.g. None, or follow-up needed"
       },
       {
         name:"task",
@@ -1326,7 +1438,7 @@ else if(a==="ticket-resolve"){
   const note=(res.note||"").trim();
   const task=(res.task||"").trim();
   if(!note)return toast("Resolution evidence note required");
-  const[ok,er]=await api("POST","/api/ticket/resolve",{id:tid,note,task});
+  const[ok,er]=await api("POST","/api/ticket/resolve",{id:tid,note,task,root_cause:res.root_cause||"",fix:res.fix||"",verification:res.verification||"",risk:res.risk||""});
   if(ok)toast("Ticket "+tid+" marked resolved");else toast("✗ "+er)
 }
 else if(a==="pal")openPal()});

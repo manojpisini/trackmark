@@ -549,6 +549,11 @@ async def api_tickets(r):
     return JSONResponse(await asyncio.to_thread(tm.get_tickets, root) if root else [])
 
 
+async def api_tickets_triage(r):
+    root, _ = resolve_project(r)
+    return JSONResponse(await asyncio.to_thread(tm.ticket_alerts, root) if root else tm.ticket_triage([]))
+
+
 async def api_ticket_add(r):
     async def go(b, root, cfg):
         title = str(b.get("title", "")).strip()
@@ -770,7 +775,7 @@ app = Starlette(
             Route("/api/run", api_run, methods=["POST"]), Route("/api/run_stop", api_run_stop, methods=["POST"]), Route("/api/runs", api_runs),
             Route("/api/profile", api_profile, methods=["PUT"]), Route("/api/brief", api_brief, methods=["PUT"]), Route("/api/milestone", api_milestone, methods=["POST"]), Route("/api/schedule/adjust", api_schedule_adjust, methods=["POST"]),
             Route("/api/task", api_task, methods=["POST"]), Route("/api/phase", api_phase, methods=["POST"]), Route("/api/task_state", api_task_state, methods=["POST"]),
-            Route("/api/tickets", api_tickets), Route("/api/ticket", api_ticket_add, methods=["POST"]), Route("/api/ticket/update", api_ticket_update, methods=["POST"]), Route("/api/ticket/comment", api_ticket_comment, methods=["POST"]), Route("/api/ticket/resolve", api_ticket_resolve, methods=["POST"]), Route("/api/ticket/state", api_ticket_state, methods=["POST"]),
+            Route("/api/tickets", api_tickets), Route("/api/tickets/triage", api_tickets_triage), Route("/api/ticket", api_ticket_add, methods=["POST"]), Route("/api/ticket/update", api_ticket_update, methods=["POST"]), Route("/api/ticket/comment", api_ticket_comment, methods=["POST"]), Route("/api/ticket/resolve", api_ticket_resolve, methods=["POST"]), Route("/api/ticket/state", api_ticket_state, methods=["POST"]),
             Route("/events", events), Mount("/assets", CachedStaticFiles(directory=HERE / "assets", cache_control="no-cache"), name="assets"), Mount("/vendor", CachedStaticFiles(directory=HERE / "vendor", cache_control="public, max-age=86400"), name="vendor"), WebSocketRoute("/ws/term", term),
             Route("/p/{project_name:path}", index), Route("/{project_name:path}", index)],
     middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]"])], lifespan=life)

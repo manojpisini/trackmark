@@ -275,3 +275,27 @@ def test_ticket_records_capture_context_timeline_and_resolution(tmp_path):
     # Old table-only ticket files remain readable.
     legacy = "# Tickets\n\n<!-- TICKETS:BEGIN -->\n| ID | Priority | Status | Title | SLA | Created | Target | Resolved | By | Task | Evidence |\n|---|---|---|---|---|---|---|---|---|---|---|\n| T-0042 | P2 | open | Legacy row | 72h | 2026-12-01 10:00 | 2026-12-04 10:00 |  | bot |  |  |\n<!-- TICKETS:END -->\n"
     old = tm.parse_tickets(legacy); assert old[0]["id"] == "T-0042" and old[0]["scope"] == {"components": [], "files": [], "environment": "", "version": "", "impact": ""} and old[0]["resolution"] is None
+
+
+def test_ticket_triage_alerts_and_state(tmp_path):
+    r = run(tmp_path, "init", ".", "--headless"); assert r.returncode == 0, r.stderr
+    assert run(tmp_path, "ticket", "add", "Sparse ticket", "--priority", "P2").returncode == 0
+    r = run(tmp_path, "ticket", "add", "Scoped ticket", "--priority", "P1", "--description", "Fails on save", "--scope", "editor",
+            "--rationale", "Blocks publishing", "--repro", "Open editor and save", "--task", "P0.01"); assert r.returncode == 0, r.stderr
+    assert run(tmp_path, "ticket", "update", "T-0002", "--field", "awaiting=user").returncode == 0
+    tr = tm.ticket_alerts(tmp_path)
+    assert tr["total"] == 2 and tr["unresolved"] == 2 and tr["needs_context"] == 1 and tr["awaiting_user"] == 1
+    kinds = {a["ticket"]: a["kind"] for a in tr["alerts"]}
+    assert kinds["T-0001"] == "needs_context" and kinds["T-0002"] == "awaiting_user"
+    out = run(tmp_path, "ticket", "triage").stdout
+    assert "2 unresolved" in out and "T-0001" in out and "T-0002" in out
+    st = tm.state(tmp_path, {**tm.DEF, "name": "t"})
+    assert len(st["tickets"]) == 2 and st["ticketAlerts"]["awaiting_user"] == 1
+    # Pure alert ranking: breached outranks at-risk and missing info.
+    rows = [
+        {"id": "T-0001", "title": "Down", "priority": "P0", "status": "open", "sla_status": "breached", "rem": "2.0h overdue", "scope": {"impact": "api"}, "description": "d", "rationale": "r", "repro": "x", "timeline": [], "comments": [], "extra": {}},
+        {"id": "T-0002", "title": "Slow", "priority": "P1", "status": "wip", "sla_status": "at-risk", "rem": "0.5h left", "scope": {}, "description": "", "rationale": "", "repro": "", "timeline": [], "comments": [], "extra": {}},
+    ]
+    tri = tm.ticket_triage(rows)
+    assert [a["kind"] for a in tri["alerts"][:2]] == ["breached", "at-risk"] and tri["breached"] == 1 and tri["at_risk"] == 1
+    assert tri["groups"]["breached"] == ["T-0001"] and "T-0002" in tri["groups"]["needs_context"]

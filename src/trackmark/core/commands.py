@@ -549,6 +549,58 @@ def get_tickets(root):
     except Exception: return []
 
 
+def ticket_missing_context(t):
+    """Known context still missing for a newly reported ticket (never blocks creation)."""
+    missing = []
+    if not str(t.get("description") or "").strip(): missing.append("description")
+    scope = t.get("scope") or {}
+    if not (scope.get("impact") or scope.get("components") or scope.get("files")): missing.append("affected scope")
+    if not str(t.get("rationale") or "").strip(): missing.append("rationale")
+    if not str(t.get("repro") or "").strip() and not t.get("comments"): missing.append("steps or comment")
+    return missing
+
+
+def ticket_triage(rows=None):
+    """Alert + triage model for unresolved tickets. Pure function; callers pass parsed tickets or a root."""
+    if rows is None: return ticket_triage([])
+    unresolved = [t for t in rows if t.get("status") in ("open", "wip")]
+    alerts, groups = [], {"breached": [], "at-risk": [], "awaiting_user": [], "needs_context": [], "unassigned": []}
+    for t in unresolved:
+        tid = t["id"]; sl = t.get("sla_status", "on-track"); extra = t.get("extra") or {}
+        if sl == "breached":
+            groups["breached"].append(tid)
+            alerts.append({"id": tid, "ticket": tid, "title": t.get("title", ""), "priority": t.get("priority", "P2"), "kind": "breached", "level": "critical",
+                           "message": f"{tid} SLA breached ({t.get('rem') or 'overdue'}) — {t.get('title','')}"})
+        elif sl == "at-risk":
+            groups["at-risk"].append(tid)
+            alerts.append({"id": tid, "ticket": tid, "title": t.get("title", ""), "priority": t.get("priority", "P2"), "kind": "at-risk", "level": "warning",
+                           "message": f"{tid} SLA at risk ({t.get('rem') or 'under 20% left'}) — {t.get('title','')}"})
+        awaiting = str(extra.get("awaiting") or extra.get("needs_user") or "").strip()
+        if awaiting and awaiting.lower() not in ("0", "false", "no"):
+            groups["awaiting_user"].append(tid)
+            alerts.append({"id": tid, "ticket": tid, "title": t.get("title", ""), "priority": t.get("priority", "P2"), "kind": "awaiting_user", "level": "warning",
+                           "message": f"{tid} waiting on user ({awaiting}) — {t.get('title','')}"})
+        missing = ticket_missing_context(t)
+        if missing:
+            groups["needs_context"].append(tid)
+            alerts.append({"id": tid, "ticket": tid, "title": t.get("title", ""), "priority": t.get("priority", "P2"), "kind": "needs_context", "level": "info",
+                           "message": f"{tid} missing context: {', '.join(missing)} — {t.get('title','')}", "missing": missing})
+        if not str(t.get("task") or "").strip():
+            groups["unassigned"].append(tid)
+    rank = {"critical": 0, "warning": 1, "info": 2}
+    alerts.sort(key=lambda a: (rank.get(a["level"], 9), {"P0": 0, "P1": 1, "P2": 2, "P3": 3}.get(a.get("priority"), 4), a["id"]))
+    return {
+        "total": len(rows), "unresolved": len(unresolved), "breached": len(groups["breached"]),
+        "at_risk": len(groups["at-risk"]), "awaiting_user": len(groups["awaiting_user"]),
+        "needs_context": len(groups["needs_context"]), "unassigned": len(groups["unassigned"]),
+        "groups": groups, "alerts": alerts,
+    }
+
+
+def ticket_alerts(root):
+    return ticket_triage(get_tickets(root))
+
+
 def _ticket_log(root, agent, subject, note):
     plan_f = root / ".tm" / "PLAN.md"
     if plan_f.exists():
@@ -770,13 +822,20 @@ def cmd_ticket(root, cfg, a):
         t = next((x for x in get_tickets(root) if x["id"] == a.arg[1]), None)
         if not t: sys.exit(f"unknown ticket {a.arg[1]}")
         print(json.dumps(t, indent=2, ensure_ascii=False))
+    elif sub == "triage":
+        tr = ticket_alerts(root)
+        print(f"Ticket triage: {tr['unresolved']} unresolved · {tr['breached']} breached · {tr['at_risk']} at-risk · {tr['awaiting_user']} awaiting user · {tr['needs_context']} need context")
+        if not tr["alerts"]: print("  no unresolved alerts")
+        for al in tr["alerts"]: print(f"  [{al['level'].upper()}] {al['message']}")
     elif sub == "check":
-        tickets = get_tickets(root)
+        tickets = get_tickets(root); tr = ticket_triage(tickets)
         breached = [t for t in tickets if t["sla_status"] == "breached"]
         at_risk = [t for t in tickets if t["sla_status"] == "at-risk"]
-        print(f"Tickets SLA check: {len(tickets)} total · {len(breached)} breached · {len(at_risk)} at-risk")
+        print(f"Tickets SLA check: {len(tickets)} total · {len(breached)} breached · {len(at_risk)} at-risk · {tr['unresolved']} unresolved")
         for b in breached: print(f"  [BREACHED] {b['id']} ({b['priority']}) {b['title']} · {b['rem']}")
         for r in at_risk: print(f"  [AT RISK]  {r['id']} ({r['priority']}) {r['title']} · {r['rem']}")
+        for al in tr["alerts"]:
+            if al["kind"] in ("awaiting_user", "needs_context"): print(f"  [{al['kind'].upper()}] {al['message']}")
         if breached: sys.exit(1)
     else:
         tickets = get_tickets(root)
