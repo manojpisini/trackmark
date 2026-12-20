@@ -958,6 +958,7 @@ const hdr=isHub?`<header><div class="brand-box"><span class="tm-brand" data-act=
 :`<header><div class="brand-box"><span class="tm-brand" data-act="hub" title="Projects Hub">${LOGO(22,20)}<span>track<b style="color:var(--a)">mark</b></span></span><span class="brand-sep">/</span><div class="proj-select-wrap"><button class="proj-btn" data-act="toggle-proj" title="Switch project or view all"><b>${e(S.name)}</b> <span class="m">▾</span></button><div class="proj-pop ${ui.projMenu?'':'hide'}"><div class="proj-pop-head">Projects (${pjs.length})</div><div class="proj-pop-list">${showPjs.map(p=>`<div class="proj-pop-item ${p.path===S.path||p.is_current?'cur':''}" data-switch="${e(p.path)}"><div style="display:flex;align-items:center;justify-content:space-between;width:100%"><b>${e(p.name)}</b>${p.running&&p.port?`<span class="chip ok" style="font-size:9.5px;padding:0 5px">:${p.port}</span>`:''}</div><span>${e(p.path)}</span></div>`).join("")}</div><div class="proj-pop-foot" style="display:flex;gap:6px"><button class="gh2 sm" data-act="hub" style="flex:1;justify-content:center">${ic("projects")}All Projects${remPjs>0?` (${pjs.length})`:''}</button><button class="gh2 sm" data-act="delete-dashboard" title="Delete current project dashboard" style="color:var(--b);border-color:color-mix(in srgb,var(--b) 30%,var(--l))">${ic("x")}</button></div></div></div></div>${G.ok?`<span class="chip">${ic("git")}${e(G.branch)}${G.dirty?" *":""}</span>`:""}<button class="chip live-chip" data-act="toggle-clock" title="Click to toggle: Live Clock (HH:MM:SS) ↔ Sync Age" aria-label="clock mode"><span class="dot${ui.live?" on":""}"></span><span id="hdr-clock-txt">${hdrClockTxt()}</span></button><span class="sp"></span><button class="gh2" data-act="hub" title="All Projects Hub">${ic("projects")}Projects</button><button class="gh2" data-act="pal" aria-label="open command palette">${ic("search")}Ctrl K</button></header>`;
 const nav=isHub?'':`<nav role="tablist">${ORDER.map((k,i)=>`<button role="tab" aria-selected="${k===ui.tab}" data-tab="${k}" title="key ${i+1}" class="${k===ui.tab?"on":""}">${ic(k)}${k==="map"?"codebase":k}${k==="tasks"&&w?`<small class="w">${w}</small>`:k==="overview"&&b?`<small class="b">${b}</small>`:k==="tickets"&&tk_breached?`<small class="b">${tk_breached} breached</small>`:k==="tickets"&&tk_open?`<small class="w">${tk_open}</small>`:k==="log"&&lc.error?`<small class="b">${lc.error}</small>`:""}</button>`).join("")}</nav>`;
 const dock=`<footer class="dock" id="dock" role="status" aria-label="Status dock"><span class="dock-panels">${[["terminal","Terminal"],["logs","Logs"],["files","Files"]].map(([k,l])=>`<button class="dock-b dock-p${ui.panel===k?" on":""}" data-act="panel" data-panel="${k}" aria-pressed="${ui.panel===k}">${ic(k)}${l}</button>`).join("")}</span><span class="dock-i" title="Estimated tokens in the loaded dashboard state">${ic("log")}<b id="dock-tok">~${fmtTok(stateTok())}</b> tok state</span><span class="dock-i" id="dock-res" title="Server process, host and browser resource indicators">${resTxt()}</span><span class="sp"></span><button class="dock-b" data-act="dock-calendar" title="Open calendar">${ic("plan")}<span id="dock-date">${dateStr()}</span></button><button class="dock-b" data-act="toggle-clock" title="Toggle live clock / sync age"><span class="dot${ui.live?" on":""}"></span><span id="dock-clock">${hdrClockTxt()}</span></button></footer>`;
+TABS_VIEW=tabs;
 return`${hdr}${S.snap?`<div class="c warn" role="status">${ic("log")}Viewing the plan as of <b>${e(S.snap.h)}</b> · ${e(S.snap.d.slice(0,10))} — ${e(S.snap.s)} <button class="gh2" data-act="snap-off">back to now</button></div>`:""}${S.warn.length?`<div class="c warn" role="alert">${S.warn.map(e).join("<br>")}</div>`:""}${nav}${(tabs[ui.tab]||tabs.overview)()}${dock}`};
 
 const $=s=>document.querySelector(s),TOKEN=(document.querySelector("meta[name=tm-token]")||{}).content||"",TERMINAL_TOKEN=(document.querySelector("meta[name=tm-terminal-token]")||{}).content||"";
@@ -1010,7 +1011,7 @@ let m;if(m=l.match(/^(#{1,4})\s+(.*)/)){h+=`<h${m[1].length+2}>${cd(m[2])}</h${m
 if(/^\s*([-*+]|\d+\.)\s+/.test(l)){const ol=/^\s*\d+\./.test(l),it=[];while(i<L.length&&/^\s*([-*+]|\d+\.)\s+/.test(L[i]))it.push(L[i++].replace(/^\s*([-*+]|\d+\.)\s+/,""));h+=`<${ol?"ol":"ul"}>${it.map(x=>{const c=x.match(/^\[([ xX])\]\s+(.*)/);return`<li>${c?`<span class="cb ${c[1]===" "?"":"on"}">${c[1]===" "?"○":"●"}</span> ${cd(c[2])}`:cd(x)}</li>`}).join("")}</${ol?"ol":"ul"}>`;continue}
 if(/^>\s?/.test(l)){const q=[];while(i<L.length&&/^>\s?/.test(L[i]))q.push(L[i++].replace(/^>\s?/,""));h+=`<blockquote>${cd(q.join(" "))}</blockquote>`;continue}
 if(!l.trim()){i++;continue}const p=[];while(i<L.length&&L[i].trim()&&!/^(#{1,4}\s|```|\s*([-*+]|\d+\.)\s|>|\s*\|)/.test(L[i]))p.push(L[i++]);if(!p.length)p.push(L[i++]);h+=`<p>${cd(p.join(" "))}</p>`}return h}
-window.RUNS={};window.LOGD={};window.LX=new Set();window.THEMEEFF="light";let LASTP="",LASTG="",LASTD="",SNAP=null,S=null,ui={tab:"overview",logView:"logs",panel:"",panelH:320,filesView:"treemap",ticketView:"tickets",clockMode:"local",pq:"",projMenu:false,q:"",f:"all",hide:false,theme:"light",accent:0,live:false,sort:"id",fo:"",la:"",ll:"",lq:"",mq:"",ml:"preset",miso:false,mlab:true,mlevel:"auto",mfocus:"",mapView:"graph",mapSev:"all",tmc:"type",tmroot:"",ss:"profile",cm:"",nb:"",ntag:"",bs:"",nt:"",ne:"",na:"",pi:"",pt:"",px:"",pe:"",addph:"",addat:"",addphase:false,hr:"52",doc:"",tq:"",tf:"all",tp:"all",triageGroup:"all",ticketSel:"",addticket:false,nt_title:"",nt_prio:"P2",nt_sla:"",nt_task:"",nt_desc:"",nt_scope:"",nt_rationale:"",nt_reporter:"",nt_repro:"",depq:"",depCat:"all",depType:"all",devCmd:"",devRunSel:"",docRaw:false};
+window.RUNS={};window.LOGD={};window.LX=new Set();window.THEMEEFF="light";let LASTP="",LASTG="",LASTD="",SNAP=null,S=null,TABS_VIEW=null,ui={tab:"overview",logView:"logs",panel:"",panelH:320,filesView:"treemap",ticketView:"tickets",clockMode:"local",pq:"",projMenu:false,q:"",f:"all",hide:false,theme:"light",accent:0,live:false,sort:"id",fo:"",la:"",ll:"",lq:"",mq:"",ml:"preset",miso:false,mlab:true,mlevel:"auto",mfocus:"",mapView:"graph",mapSev:"all",tmc:"type",tmroot:"",ss:"profile",cm:"",nb:"",ntag:"",bs:"",nt:"",ne:"",na:"",pi:"",pt:"",px:"",pe:"",addph:"",addat:"",addphase:false,hr:"52",doc:"",tq:"",tf:"all",tp:"all",triageGroup:"all",ticketSel:"",addticket:false,nt_title:"",nt_prio:"P2",nt_sla:"",nt_task:"",nt_desc:"",nt_scope:"",nt_rationale:"",nt_reporter:"",nt_repro:"",depq:"",depCat:"all",depType:"all",devCmd:"",devRunSel:"",docRaw:false};
 try{Object.assign(ui,JSON.parse(localStorage.getItem("tm-ui")||"{}"),{live:false})}catch(x){};if(["log","files","terminal"].includes(ui.tab)){ui.panel=ui.tab==="log"?"logs":ui.tab;ui.tab="overview"}window.ui=ui;
 const getProjSlug=()=>{
   try {
@@ -1142,12 +1143,22 @@ addEventListener("keydown",x=>{if((x.ctrlKey||x.metaKey)&&x.key.toLowerCase()===
 /* ---- lazy data + after-paint hooks */
 const lazy=(cond,k,flag,url)=>{if(cond&&!window[k]&&!window[flag]){window[flag]=1;fetch(apiProjUrl(url)).then(r=>r.json()).then(j=>{window[k]=j;paint()}).catch(()=>{window[flag]=0})}};
 function renderPanel(){
-  if(!ui.panel)return;
-  const lw=$("#bp-logs"),fw=$("#bp-files");
-  if(ui.panel==="logs"&&lw){lw.innerHTML=tabs.log();}
+  if(!ui.panel||!TABS_VIEW)return;
+  const lw=$("#bp-logs"),fw=$("#bp-files"),ti=$("#term-in"),tt=$("#tabs-t"),tmode=((S.config||{}).terminal_mode||"rw");
+  if(ui.panel==="logs"&&lw){lw.innerHTML=TABS_VIEW.log();}
   if(ui.panel==="files"&&fw){
     const sig=JSON.stringify([ui.filesView,ui.tmc,ui.tmroot,(S&&S.config&&S.config.exclude)||[],!!window.FILES,window.FILES&&window.FILES.size]);
-    if(fw.dataset.sig!==sig||!fw.childElementCount){fw.innerHTML=tabs.files();fw.dataset.sig=sig;}
+    if(fw.dataset.sig!==sig||!fw.childElementCount){fw.innerHTML=TABS_VIEW.files();fw.dataset.sig=sig;}
+  }
+  if(ui.panel==="terminal"&&tmode==="off"&&ti){
+    if(tt)tt.style.display="none";
+    ti.style.background="var(--bg)";
+    ti.style.padding="12px 14px";
+    ti.innerHTML=TABS_VIEW.terminal();
+  }else if(ui.panel==="terminal"&&tmode!=="off"&&ti){
+    if(tt)tt.style.display="";
+    ti.style.background="";
+    ti.style.padding="";
   }
 }
 function after(){
@@ -1156,7 +1167,7 @@ function after(){
   document.body.classList.toggle("panel-open",open);
   if(open)document.body.style.setProperty("--bph",(ui.panelH||320)+"px");else document.body.style.removeProperty("--bph");
   document.querySelectorAll(".bp-tab").forEach(el=>{const on=open&&el.dataset.panel===ui.panel;el.classList.toggle("on",on);el.setAttribute("aria-selected",on?"true":"false")});
-  document.querySelectorAll(".bp-pane").forEach(el=>{let show=open&&el.dataset.panel===ui.panel;if(el.id==="term"&&tmode==="off")show=false;el.classList.toggle("on",show)});
+  document.querySelectorAll(".bp-pane").forEach(el=>{const show=open&&el.dataset.panel===ui.panel;el.classList.toggle("on",show)});
   const hint=$("#bp-hint");if(hint)hint.textContent=ui.panel==="terminal"&&tmode==="off"?"Interactive terminal is disabled in Settings":ui.panel==="terminal"?"Local shell over loopback only":ui.panel==="logs"?"Activity log, cost ledger and receipts":ui.panel==="files"?"File tree and size treemap":ui.panel?ui.panel:"";
   if(ui.panel==="terminal"&&tmode!=="off"){if(!SES.length){if(!HOLD){if(tmode==="rw"){newSes();newAct();select(0)}else newAct()}}else setTimeout(fitCur,20)}
   lazy(ui.panel==="files"||(ui.tab==="settings"&&ui.ss==="scope"),"FILES","__ff","/api/files");lazy(ui.tab==="map","GRAPH","__gf","/api/graph");lazy(ui.tab==="settings"||ui.tab==="overview","STACK","__sf","/api/stack");lazy(ui.tab==="overview","HIST","__hf","/api/history");lazy(ui.panel==="logs"||ui.tab==="plan"||ui.tab==="tickets","DOCS","__df","/api/docs");lazy(true,"PROJECTS","__pjf","/api/projects");lazy(ui.tab==="dev"||ui.tab==="settings","DEV","__devf","/api/dev");
