@@ -491,10 +491,28 @@ async def api_cfg(r):
                 cfg["exclude"] = [str(x).strip().replace("\\", "/") for x in ex if str(x).strip() and ".." not in str(x).split("/")][:200]; _stack["t"] = 0
             if "agent_catalog" in b:
                 cfg["agent_catalog"] = tm.normalize_catalog(b["agent_catalog"])
+            if "commit_rules" in b:
+                cfg["commit_rules"] = commitrules.normalize_rules(b["commit_rules"])
+            if "scopes" in b:
+                sc = b["scopes"].split(",") if isinstance(b["scopes"], str) else b["scopes"]
+                cfg["scopes"] = [str(x).strip()[:40] for x in sc if str(x).strip()][:30]
+            if "precision" in b and b["precision"] in ("concise", "standard", "detailed"):
+                cfg["precision"] = b["precision"]
+            if "progress" in b and b["progress"] in ("evidence", "strict", "lightweight"):
+                cfg["progress"] = b["progress"]
+            if "work_hours" in b:
+                cfg["work_hours"] = max(1, min(24, int(b["work_hours"])))
+            if "agent_voice" in b and isinstance(b["agent_voice"], dict):
+                av = b["agent_voice"]
+                cfg["agent_voice"] = {
+                    "tone": str(av.get("tone", "direct"))[:32],
+                    "voice": str(av.get("voice", "concise"))[:32],
+                    "personality": str(av.get("personality", "pragmatic"))[:32],
+                }
         except (TypeError, ValueError) as e: return JSONResponse({"error": str(e)}, 400)
         with tm.lock(root): save_cfg(root, cfg)
         await push("state", await asyncio.to_thread(tm.state, root, cfg), project_root=root); asyncio.create_task(bg_map(False, root, cfg))
-    return JSONResponse({k: cfg[k] for k in ("name", "git_days", "port", "exclude", "terminal_mode") if k in cfg})
+    return JSONResponse({k: cfg[k] for k in ("name", "git_days", "port", "exclude", "terminal_mode", "commit_rules", "scopes", "precision", "progress", "work_hours", "agent_voice") if k in cfg})
 
 
 async def api_profile(r):

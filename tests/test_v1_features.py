@@ -547,3 +547,33 @@ def test_codebase_analysis_and_snapshots(tmp_path):
     assert g2["analysis"]["diff"] is not None and g2["analysis"]["diff"]["files_delta"] == 1
     js = (Path(__file__).resolve().parent.parent / "src/trackmark/web/assets/dashboard.js").read_text("utf-8", errors="replace")
     assert "Attack Surface" in js and "Snapshots & Diff" in js and "codebase" in js
+
+
+def test_settings_config_consolidation(tmp_path):
+    from starlette.testclient import TestClient
+    from trackmark.server import server
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".tm").mkdir()
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "PLAN.md").write_text(
+        "# P\n\n<!-- PROGRESS:BEGIN -->\n<!-- PROGRESS:END -->\n\n<!-- LOG:BEGIN -->\n<!-- LOG:END -->\n\n## T\n\n### P1 · Flow\n> **Exit:** works · **Est:** 1d\n- [ ] **P1.01** Build thing\n",
+        "utf-8",
+    )
+    cfg = {**server.tm.DEF, "name": "cfgdemo", "plan": "docs/PLAN.md"}
+    server.setup(tmp_path, cfg, 0.7)
+    c = TestClient(server.app, base_url="http://localhost")
+    r = c.put("/api/config",
+              headers={"x-tm-token": server.TOKEN, "x-tm-project": "cfgdemo"},
+              json={"commit_rules": {"enabled": True, "max_subject": 68, "modules": ["past_tense", "length"], "banned": ["secret"]},
+                    "scopes": "backend, security",
+                    "precision": "detailed",
+                    "progress": "strict",
+                    "work_hours": 8,
+                    "agent_voice": {"tone": "analytical", "voice": "detailed", "personality": "rigorous"}})
+    assert r.status_code == 200
+    j = r.json()
+    assert j["commit_rules"]["max_subject"] == 68 and j["commit_rules"]["modules"] == ["past_tense", "length"]
+    assert j["scopes"] == ["backend", "security"] and j["precision"] == "detailed" and j["work_hours"] == 8
+    assert j["agent_voice"]["tone"] == "analytical"
+    js = (Path(__file__).resolve().parent.parent / "src/trackmark/web/assets/dashboard.js").read_text("utf-8", errors="replace")
+    assert "Modular Commit Rules" in js and "Agent Tone, Voice" in js and "Direct Startup Launcher" in js
