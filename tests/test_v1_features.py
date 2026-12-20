@@ -515,3 +515,35 @@ def test_dev_headless_runner_assets():
     root = Path(__file__).resolve().parent.parent
     js = (root / "src/trackmark/web/assets/dashboard.js").read_text("utf-8", errors="replace")
     assert "Headless Command Runner" in js and 'data-act="dev-run"' in js and 'data-act="dev-sel"' in js
+
+
+def test_codebase_analysis_and_snapshots(tmp_path):
+    from trackmark.core import mapgen
+    (tmp_path / ".tm").mkdir()
+    (tmp_path / "app.py").write_text(
+        "import subprocess, re\n"
+        "def main():\n"
+        "    if re.match(r'^\\w+$', 'ok'):\n"
+        "        subprocess.run(['echo', 'hi'])\n"
+        "    try:\n"
+        "        pass\n"
+        "    except:\n"
+        "        pass\n",
+        "utf-8",
+    )
+    (tmp_path / ".tm" / "trailofbits.json").write_text(
+        json.dumps({"edges": [["app.py", "app.py"]], "findings": [{"severity": "high", "title": "Sample TOB finding", "file": "app.py", "line": 4}]}),
+        "utf-8",
+    )
+    g = mapgen.build(tmp_path)
+    an = g["analysis"]
+    assert g["meta"]["trailofbits"] is True and an["engine"] == "native + trailmark"
+    assert an["summary"]["entrypoints"] >= 1 and an["summary"]["sinks"] >= 1 and an["summary"]["constraints"] >= 1
+    assert an["summary"]["broad_exceptions"] >= 1 and an["summary"]["findings_high"] >= 1
+    assert len(an["snapshots"]) == 1 and an["diff"] is None
+
+    (tmp_path / "extra.py").write_text("x = 1\n", "utf-8")
+    g2 = mapgen.build(tmp_path)
+    assert g2["analysis"]["diff"] is not None and g2["analysis"]["diff"]["files_delta"] == 1
+    js = (Path(__file__).resolve().parent.parent / "src/trackmark/web/assets/dashboard.js").read_text("utf-8", errors="replace")
+    assert "Attack Surface" in js and "Snapshots & Diff" in js and "codebase" in js

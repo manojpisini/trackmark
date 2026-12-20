@@ -2,6 +2,7 @@
 The dashboard only reads and draws that file - no parsing, no layout work in the browser. Humans/agents can enrich it via .tm/map.overrides.json."""
 import fnmatch, hashlib, json, math, os, random, time
 from pathlib import Path
+from trackmark.core import codebase
 from trackmark.core import graph as G
 from trackmark.core import scope
 
@@ -128,8 +129,11 @@ def build(root, rules=(), exclude=()):
     pairs = [(e[0], e[1]) for e in edges]; nid = [n["id"] for n in nodes]; deg2 = {x for p in pairs for x in p}
     viol = [(x, y, r.get("why", "")) for r in rules for x, y in pairs if fnmatch.fnmatch(x, r["from"]) and fnmatch.fnmatch(y, r["to"])]
     cycles = G.sccs(nid, pairs)
+    orphans = [i for i in nid if i not in deg2 and not i.startswith("ext:")]
+    analysis = codebase.analyze(root, nodes, edges, cycles=cycles, orphans=orphans, violations=viol, overrides=ov, exclude=exclude, tob=tob)
     return {"nodes": nodes, "edges": edges, "dirs": {"nodes": list(D.values()), "edges": [{"s": a, "t": b, "w": w} for a, b, w in dedges], "depth": best},
-            "langs": sorted({n["l"] for n in nodes}), "cycles": cycles, "orphans": [i for i in nid if i not in deg2 and not i.startswith("ext:")], "violations": viol, "notes": ov.get("notes", {}),
+            "langs": sorted({n["l"] for n in nodes}), "cycles": cycles, "orphans": orphans, "violations": viol, "notes": ov.get("notes", {}),
+            "analysis": analysis,
             "meta": {"generated": time.strftime("%Y-%m-%dT%H:%M:%S"), "seconds": round(time.time() - t0, 2), "files": len(nodes), "edges": len(edges), "cycles": len(cycles), "by": "script", "overrides": bool(ov.get("edges") or ov.get("external") or ov.get("notes") or ign), "trailofbits": bool(tob)}}
 
 
