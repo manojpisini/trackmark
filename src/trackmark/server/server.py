@@ -16,6 +16,7 @@ from trackmark.core import scope
 from trackmark.core import commitrules
 from trackmark import cli as tm
 from trackmark.server.common import CachedStaticFiles, bounded_enqueue, healthz, render_html_shell
+from trackmark.server import resources
 from trackmark.server.guard import LocalGuard, new_tokens
 
 HERE = Path(__file__).resolve().parent.parent / "web"
@@ -371,6 +372,15 @@ async def api_state(r):
     if not root or not cfg:
         return JSONResponse({"name": "No Project", "plan": "", "phases": [], "log": [], "tickets": [], "agents": [], "doneByDay": {}, "warn": [], "setup": {"brief": False, "stack": False, "first_task": False}, "config": {**tm.DEF, "tm": "trackmark"}})
     return JSONResponse(await asyncio.to_thread(tm.state, root, cfg))
+async def api_resources(r):
+    root, cfg = resolve_project(r)
+    state_bytes = None
+    if root and cfg:
+        try: state_bytes = len(json.dumps(await asyncio.to_thread(tm.state, root, cfg)).encode("utf-8"))
+        except Exception: state_bytes = None
+    return JSONResponse(await asyncio.to_thread(resources.resources, root, state_bytes))
+
+
 async def api_files(r):
     root, cfg = resolve_project(r)
     return JSONResponse(await asyncio.to_thread(scan, root, cfg))
@@ -789,7 +799,7 @@ def guarded_app(port: int, *, terminal: bool = True, extra_hosts: frozenset[str]
 app = Starlette(
     routes=[Route("/healthz", healthz), Route("/", index), Route("/api/projects", api_projects), Route("/api/project/select", api_project_select, methods=["POST"]),
             Route("/api/project/delete", api_project_delete, methods=["POST"]), Route("/api/register", api_register, methods=["POST", "GET"]),
-            Route("/api/state", api_state), Route("/api/files", api_files), Route("/api/config", api_cfg, methods=["GET", "PUT"]), Route("/api/graph", api_graph), Route("/api/map/rebuild", api_map_rebuild, methods=["POST"]), Route("/api/prompt", api_prompt), Route("/api/hooks", api_hooks, methods=["POST"]),
+            Route("/api/state", api_state), Route("/api/resources", api_resources), Route("/api/files", api_files), Route("/api/config", api_cfg, methods=["GET", "PUT"]), Route("/api/graph", api_graph), Route("/api/map/rebuild", api_map_rebuild, methods=["POST"]), Route("/api/prompt", api_prompt), Route("/api/hooks", api_hooks, methods=["POST"]),
             Route("/api/stack", api_stack), Route("/api/dev", api_dev), Route("/api/history", api_history), Route("/api/plan_at", api_plan_at), Route("/api/forge", api_forge), Route("/api/docs", api_docs), Route("/api/log", api_log),
             Route("/api/run", api_run, methods=["POST"]), Route("/api/run_stop", api_run_stop, methods=["POST"]), Route("/api/runs", api_runs), Route("/api/agents", api_agents, methods=["GET", "PUT"]),
             Route("/api/profile", api_profile, methods=["PUT"]), Route("/api/brief", api_brief, methods=["PUT"]), Route("/api/milestone", api_milestone, methods=["POST"]), Route("/api/schedule/adjust", api_schedule_adjust, methods=["POST"]),

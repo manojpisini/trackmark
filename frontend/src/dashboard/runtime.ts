@@ -887,7 +887,8 @@ const isHub=ui.tab==="projects",pjs=window.PROJECTS||[],showPjs=pjs.slice(0,5),r
 const hdr=isHub?`<header><div class="brand-box"><span class="tm-brand" data-act="hub" title="Projects Hub">${LOGO(22,20)}<span>track<b style="color:var(--a)">mark</b></span></span><span class="brand-sep">/</span><span class="proj-hub-tag">Projects Hub</span></div><button class="chip live-chip" data-act="toggle-clock" title="Click to toggle: Live Clock (HH:MM:SS) ↔ Sync Age" aria-label="clock mode"><span class="dot${ui.live?" on":""}"></span><span id="hdr-clock-txt">${hdrClockTxt()}</span></button><span class="sp"></span><button class="gh2" data-act="pal" aria-label="open command palette">${ic("search")}Ctrl K</button></header>`
 :`<header><div class="brand-box"><span class="tm-brand" data-act="hub" title="Projects Hub">${LOGO(22,20)}<span>track<b style="color:var(--a)">mark</b></span></span><span class="brand-sep">/</span><div class="proj-select-wrap"><button class="proj-btn" data-act="toggle-proj" title="Switch project or view all"><b>${e(S.name)}</b> <span class="m">▾</span></button><div class="proj-pop ${ui.projMenu?'':'hide'}"><div class="proj-pop-head">Projects (${pjs.length})</div><div class="proj-pop-list">${showPjs.map(p=>`<div class="proj-pop-item ${p.path===S.path||p.is_current?'cur':''}" data-switch="${e(p.path)}"><div style="display:flex;align-items:center;justify-content:space-between;width:100%"><b>${e(p.name)}</b>${p.running&&p.port?`<span class="chip ok" style="font-size:9.5px;padding:0 5px">:${p.port}</span>`:''}</div><span>${e(p.path)}</span></div>`).join("")}</div><div class="proj-pop-foot" style="display:flex;gap:6px"><button class="gh2 sm" data-act="hub" style="flex:1;justify-content:center">${ic("projects")}All Projects${remPjs>0?` (${pjs.length})`:''}</button><button class="gh2 sm" data-act="delete-dashboard" title="Delete current project dashboard" style="color:var(--b);border-color:color-mix(in srgb,var(--b) 30%,var(--l))">${ic("x")}</button></div></div></div></div>${G.ok?`<span class="chip">${ic("git")}${e(G.branch)}${G.dirty?" *":""}</span>`:""}<button class="chip live-chip" data-act="toggle-clock" title="Click to toggle: Live Clock (HH:MM:SS) ↔ Sync Age" aria-label="clock mode"><span class="dot${ui.live?" on":""}"></span><span id="hdr-clock-txt">${hdrClockTxt()}</span></button><span class="sp"></span><button class="gh2" data-act="hub" title="All Projects Hub">${ic("projects")}Projects</button><button class="gh2" data-act="pal" aria-label="open command palette">${ic("search")}Ctrl K</button></header>`;
 const nav=isHub?'':`<nav role="tablist">${ORDER.map((k,i)=>`<button role="tab" aria-selected="${k===ui.tab}" data-tab="${k}" title="key ${i+1}" class="${k===ui.tab?"on":""}">${ic(k)}${k}${k==="tasks"&&w?`<small class="w">${w}</small>`:k==="overview"&&b?`<small class="b">${b}</small>`:k==="tickets"&&tk_breached?`<small class="b">${tk_breached} breached</small>`:k==="tickets"&&tk_open?`<small class="w">${tk_open}</small>`:k==="log"&&lc.error?`<small class="b">${lc.error}</small>`:""}</button>`).join("")}</nav>`;
-return`${hdr}${S.snap?`<div class="c warn" role="status">${ic("log")}Viewing the plan as of <b>${e(S.snap.h)}</b> · ${e(S.snap.d.slice(0,10))} — ${e(S.snap.s)} <button class="gh2" data-act="snap-off">back to now</button></div>`:""}${S.warn.length?`<div class="c warn" role="alert">${S.warn.map(e).join("<br>")}</div>`:""}${nav}${(tabs[ui.tab]||tabs.overview)()}`};
+const dock=`<footer class="dock" id="dock" role="status" aria-label="Status dock"><button class="dock-b" data-act="toggle-clock" title="Toggle live clock / sync age"><span class="dot${ui.live?" on":""}"></span><span id="dock-clock">${hdrClockTxt()}</span></button><span class="dock-i" title="Local date">${ic("plan")}<span id="dock-date">${dateStr()}</span></span><span class="dock-i" title="Estimated tokens in the loaded dashboard state">${ic("log")}<b id="dock-tok">~${fmtTok(stateTok())}</b> tok state</span><span class="sp"></span><span class="dock-i" id="dock-res" title="Server process, host and browser resource indicators">${resTxt()}</span></footer>`;
+return`${hdr}${S.snap?`<div class="c warn" role="status">${ic("log")}Viewing the plan as of <b>${e(S.snap.h)}</b> · ${e(S.snap.d.slice(0,10))} — ${e(S.snap.s)} <button class="gh2" data-act="snap-off">back to now</button></div>`:""}${S.warn.length?`<div class="c warn" role="alert">${S.warn.map(e).join("<br>")}</div>`:""}${nav}${(tabs[ui.tab]||tabs.overview)()}${dock}`};
 
 const $=s=>document.querySelector(s),TOKEN=(document.querySelector("meta[name=tm-token]")||{}).content||"",TERMINAL_TOKEN=(document.querySelector("meta[name=tm-terminal-token]")||{}).content||"";
 const e=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])),cd=s=>e(s).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>");
@@ -899,11 +900,18 @@ dur=(a,b)=>{const x=ts(a),y=ts(b);if(!x||!y)return"";const m=Math.max(0,(y-x)/6e
 const curTimeStr=()=>{const n=new Date();return String(n.getHours()).padStart(2,"0")+":"+String(n.getMinutes()).padStart(2,"0")+":"+String(n.getSeconds()).padStart(2,"0")};
 const hdrClockTxt=()=>{
   const isSync=(ui.clockMode==="sync"),prefix=ui.live?"live":"offline";
-  if(isSync){if(!S||!S.updated)return prefix;return prefix+" · synced "+ago(S.updated,true)}
-  return prefix+" · "+curTimeStr();
+  if(isSync){if(!S||!S.updated)return prefix;return prefix+" \u00b7 synced "+ago(S.updated,true)}
+  return prefix+" \u00b7 "+curTimeStr();
 };
+const dateStr=()=>{const n=new Date(),dow=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],mon=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];return dow[n.getDay()]+" "+mon[n.getMonth()]+" "+n.getDate()+" "+n.getFullYear()};
+const fmtTok=n=>n>=1e6?(n/1e6).toFixed(1)+"M":n>=1000?(n/1000).toFixed(1)+"k":String(n||0);
+const stateTok=()=>{try{return Math.ceil(JSON.stringify(S||{}).length/4)}catch(e){return 0}};
+const heapMb=()=>{try{const m=performance.memory;return m&&m.usedJSHeapSize?Math.round(m.usedJSHeapSize/1048576):null}catch(e){return null}};
+function resTxt(){const r=window.RES||{},p=[];if(r.memory_mb!=null)p.push("RAM "+r.memory_mb+" MB");if(r.cpu_pct!=null)p.push("CPU "+r.cpu_pct+"%");if(r.threads!=null)p.push(r.threads+" thr");if(r.disk_free_gb!=null)p.push("disk "+r.disk_free_gb+" GB");const h=heapMb();if(h!=null)p.push("JS "+h+" MB");return p.length?e(p.join(" \u00b7 ")):'<span class="m">resources \u2026</span>'}
 function tickRealtime(){
   const hTxt=$("#hdr-clock-txt");if(hTxt)hTxt.textContent=hdrClockTxt();
+  const dClk=$("#dock-clock");if(dClk)dClk.textContent=hdrClockTxt();
+  const dDate=$("#dock-date");if(dDate)dDate.textContent=dateStr();
   document.querySelectorAll("[data-live-elapsed]").forEach(el=>{const t=el.dataset.liveElapsed;if(t)el.textContent=liveElapsed(t)});
   document.querySelectorAll("[data-live-ago]").forEach(el=>{const t=el.dataset.liveAgo;if(t)el.textContent=(el.dataset.livePrefix||"")+ago(t)});
   document.querySelectorAll("[data-live-cmd]").forEach(el=>{const cmd=el.dataset.liveCmd,r=window.RUNS&&window.RUNS[cmd];if(r&&r.state==="running"&&r.start)el.textContent=fmt(Date.now()-r.start)});
@@ -1295,7 +1303,7 @@ if(a==="pick-new-ms-due"){
   return;
 }
 else if(a==="toggle-proj"){ui.projMenu=!ui.projMenu;return paint()}
-else if(a==="toggle-clock"){ui.clockMode=(ui.clockMode==="sync"?"local":"sync");save();const el=$("#hdr-clock-txt");if(el)el.textContent=hdrClockTxt();toast(ui.clockMode==="sync"?"Clock: Sync age":"Clock: Live local time");return}
+else if(a==="toggle-clock"){ui.clockMode=(ui.clockMode==="sync"?"local":"sync");save();const el=$("#hdr-clock-txt");if(el)el.textContent=hdrClockTxt();const dc=$("#dock-clock");if(dc)dc.textContent=hdrClockTxt();toast(ui.clockMode==="sync"?"Clock: Sync age":"Clock: Live local time");return}
 else if(a==="hub"){ui.tab="projects";ui.projMenu=false;if(location.pathname!=="/")history.pushState(null,"","/");save();return paint()}
 else if(a==="delete-dashboard"){
   const pth=S.path||"",name=S.name||"";
@@ -1533,6 +1541,9 @@ window.setupEvents=function(){
   es.addEventListener("html",m=>hot(JSON.parse(m.data)));
   es.addEventListener("projects",m=>{window.PROJECTS=JSON.parse(m.data);paint()});
 };
+const loadRes=()=>{fetch(apiProjUrl("/api/resources")).then(r=>r.json()).then(j=>{window.RES=j;const el=$("#dock-res");if(el)el.innerHTML=resTxt()}).catch(()=>{})};
 setupEvents();
+loadRes();
+if(!window.__resTimer)window.__resTimer=setInterval(loadRes,5000);
 
 }

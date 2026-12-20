@@ -472,3 +472,30 @@ def test_ci_workflow_history_and_failure_analysis(tmp_path, monkeypatch):
     on = gitinfo.forge(root)
     assert on["ok"] and on["prs"][0]["ci"] == "failing"
     assert on["ci"]["summary"]["failed"] == 2 and on["ci"]["analysis"]["failing_checks"][0]["check"] == "unit-tests"
+
+
+def test_resources_endpoint_and_footer_dock_assets(tmp_path):
+    from starlette.testclient import TestClient
+    from trackmark.server import server, resources
+    info = resources.resources(tmp_path, 4000)
+    assert info["ok"] and info["threads"] >= 1 and info["uptime_s"] >= 0 and info["state_tokens"] == 1000 and info["state_bytes"] == 4000
+    assert "pid" in info and "cpu_pct" in info and "memory_mb" in info and "python" in info
+    assert info["disk_free_gb"] >= 0
+    assert resources.resources(None)["ok"]
+
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".tm").mkdir()
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "PLAN.md").write_text(
+        "# P\n\n<!-- PROGRESS:BEGIN -->\n<!-- PROGRESS:END -->\n\n<!-- LOG:BEGIN -->\n<!-- LOG:END -->\n\n## T\n\n### P1 · Flow\n> **Exit:** works · **Est:** 1d\n- [ ] **P1.01** Build thing\n",
+        "utf-8",
+    )
+    cfg = {**server.tm.DEF, "name": "dockdemo", "plan": "docs/PLAN.md"}
+    server.setup(tmp_path, cfg, 0.7)
+    c = TestClient(server.app, base_url="http://localhost")
+    j = c.get("/api/resources", headers={"x-tm-project": "dockdemo"}).json()
+    assert j["ok"] and j["state_tokens"] > 0 and j["state_bytes"] > 0 and j["threads"] >= 1
+    js = (Path(__file__).resolve().parent.parent / "src/trackmark/web/assets/dashboard.js").read_text("utf-8", errors="replace")
+    css = (Path(__file__).resolve().parent.parent / "src/trackmark/web/assets/dashboard.css").read_text("utf-8", errors="replace")
+    assert 'id="dock-clock"' in js and 'id="dock-date"' in js and 'id="dock-tok"' in js and 'id="dock-res"' in js and '/api/resources' in js
+    assert ".dock{" in css and "dock-b" in css
