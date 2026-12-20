@@ -664,6 +664,10 @@ dev:()=>{
   const cats=Object.keys(stats.by_category||{}).sort();
   const langs=cb.languages||[];
   const scripts=tc.scripts||{};
+  const pf=S.profile||{},pCmds=[["Build",pf.Build],["Test",pf.Test],["Lint",pf.Lint],["Run",pf.Run]].filter(([,v])=>v&&v!=="TODO");
+  const runs=Object.values(window.RUNS||{}).sort((a,b2)=>(b2.start||b2.t||0)-(a.start||a.t||0));
+  const activeCmd=(ui.devRunSel&&window.RUNS[ui.devRunSel])?ui.devRunSel:(LASTD&&window.RUNS[LASTD]?LASTD:(runs[0]?runs[0].cmd:""));
+  const activeRun=activeCmd?window.RUNS[activeCmd]:null;
   return`
   <div class="g k" style="margin-bottom:10px">
     <div class="c kpi-card hl-a">
@@ -749,12 +753,27 @@ dev:()=>{
         <h4 style="margin:0 0 6px;font:700 11px var(--mono);text-transform:uppercase;color:var(--a);letter-spacing:.6px">Development Scripts</h4>
         <div style="display:flex;flex-direction:column;gap:4px">
           ${Object.entries(scripts).map(([name,cmd])=>`<div class="fl" style="justify-content:space-between;background:var(--bg);padding:4px 8px;border-radius:6px;border:1px solid var(--l)">
-            <div><b class="mono" style="font-size:11.5px">${e(name)}</b>: <code class="m">${e(cmd)}</code></div>
-            <button class="cmd sm" data-exec="${e(cmd)}" style="padding:2px 8px">${ic("play")}run</button>
+            <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b class="mono" style="font-size:11.5px">${e(name)}</b>: <code class="m">${e(cmd)}</code></div>
+            ${EB("run",cmd)}
           </div>`).join("")}
         </div>
       </div>`:''}
     </div>
+  </div>
+
+  <div class="c hl" style="margin-bottom:10px" data-k="dev-runner">
+    <h3>${ic("terminal")}Headless Command Runner &amp; Output<span class="sp"></span>${pCmds.length?`<button class="gh2 sm" data-act="runall">${ic("play")}run build → test → lint</button>`:""}</h3>
+    <div class="btns" style="margin-bottom:8px">
+      ${pCmds.map(([L,c])=>EB(L,c)).join("")}
+      <button class="cmd" data-exec="${e((C.tm||"trackmark")+" check")}">${ic("check")}tm check</button>
+      <button class="cmd" data-exec="git status -sb">${ic("git")}git status</button>
+    </div>
+    <div class="bar2" style="margin-bottom:8px">
+      <input type="text" data-ui="devCmd" data-k="dev-cmd-in" placeholder="Run allowed project, git, or TrackMark command…" value="${e(ui.devCmd||"")}" aria-label="headless command input" style="flex:1;min-width:220px">
+      <button type="button" class="pri" data-act="dev-run">${ic("play")}Run</button>
+    </div>
+    ${runs.length?`<div class="lv" style="margin-bottom:8px">${runs.slice(0,8).map(r=>`<button type="button" class="chip lvb ${r.cmd===activeCmd?"on":""}" data-act="dev-sel" data-cmd="${e(r.cmd)}" title="${e(r.cmd)}"><span class="dot ${r.state==="running"?"on":""}"></span><code>${e(r.cmd)}</code><span class="m">${r.state==="running"?"running":fmt(r.ms||0)}</span></button>`).join("")}</div>`:""}
+    ${activeRun?termView(activeRun):'<div class="tw"><div class="tb"><span class="d" style="background:#ff6b6b"></span><span class="d" style="background:#f5cf6b"></span><span class="d" style="background:#6ee7a0"></span><span style="margin-left:6px">TrackMark · headless runner</span><span class="sp"></span><span class="st idle">idle</span></div><pre class="tx"><span class="dm">Click a Build/Test/Script button or enter an allowed command above. Output streams here without opening a terminal tab.</span></pre></div>'}
   </div>
 
   <div class="c hl">
@@ -943,7 +962,7 @@ let m;if(m=l.match(/^(#{1,4})\s+(.*)/)){h+=`<h${m[1].length+2}>${cd(m[2])}</h${m
 if(/^\s*([-*+]|\d+\.)\s+/.test(l)){const ol=/^\s*\d+\./.test(l),it=[];while(i<L.length&&/^\s*([-*+]|\d+\.)\s+/.test(L[i]))it.push(L[i++].replace(/^\s*([-*+]|\d+\.)\s+/,""));h+=`<${ol?"ol":"ul"}>${it.map(x=>{const c=x.match(/^\[([ xX])\]\s+(.*)/);return`<li>${c?`<span class="cb ${c[1]===" "?"":"on"}">${c[1]===" "?"○":"●"}</span> ${cd(c[2])}`:cd(x)}</li>`}).join("")}</${ol?"ol":"ul"}>`;continue}
 if(/^>\s?/.test(l)){const q=[];while(i<L.length&&/^>\s?/.test(L[i]))q.push(L[i++].replace(/^>\s?/,""));h+=`<blockquote>${cd(q.join(" "))}</blockquote>`;continue}
 if(!l.trim()){i++;continue}const p=[];while(i<L.length&&L[i].trim()&&!/^(#{1,4}\s|```|\s*([-*+]|\d+\.)\s|>|\s*\|)/.test(L[i]))p.push(L[i++]);if(!p.length)p.push(L[i++]);h+=`<p>${cd(p.join(" "))}</p>`}return h}
-window.RUNS={};window.LOGD={};window.LX=new Set();window.THEMEEFF="light";let LASTP="",LASTG="",SNAP=null,S=null,ui={tab:"overview",logView:"logs",panel:"",panelH:320,filesView:"treemap",ticketView:"tickets",clockMode:"local",pq:"",projMenu:false,q:"",f:"all",hide:false,theme:"light",accent:0,live:false,sort:"id",fo:"",la:"",ll:"",lq:"",mq:"",ml:"preset",miso:false,mlab:true,mlevel:"auto",mfocus:"",tmc:"type",tmroot:"",ss:"profile",cm:"",nb:"",ntag:"",bs:"",nt:"",ne:"",na:"",pi:"",pt:"",px:"",pe:"",addph:"",addat:"",addphase:false,hr:"52",doc:"",tq:"",tf:"all",tp:"all",triageGroup:"all",ticketSel:"",addticket:false,nt_title:"",nt_prio:"P2",nt_sla:"",nt_task:"",nt_desc:"",nt_scope:"",nt_rationale:"",nt_reporter:"",nt_repro:"",depq:"",depCat:"all",depType:"all",docRaw:false};
+window.RUNS={};window.LOGD={};window.LX=new Set();window.THEMEEFF="light";let LASTP="",LASTG="",LASTD="",SNAP=null,S=null,ui={tab:"overview",logView:"logs",panel:"",panelH:320,filesView:"treemap",ticketView:"tickets",clockMode:"local",pq:"",projMenu:false,q:"",f:"all",hide:false,theme:"light",accent:0,live:false,sort:"id",fo:"",la:"",ll:"",lq:"",mq:"",ml:"preset",miso:false,mlab:true,mlevel:"auto",mfocus:"",tmc:"type",tmroot:"",ss:"profile",cm:"",nb:"",ntag:"",bs:"",nt:"",ne:"",na:"",pi:"",pt:"",px:"",pe:"",addph:"",addat:"",addphase:false,hr:"52",doc:"",tq:"",tf:"all",tp:"all",triageGroup:"all",ticketSel:"",addticket:false,nt_title:"",nt_prio:"P2",nt_sla:"",nt_task:"",nt_desc:"",nt_scope:"",nt_rationale:"",nt_reporter:"",nt_repro:"",depq:"",depCat:"all",depType:"all",devCmd:"",devRunSel:"",docRaw:false};
 try{Object.assign(ui,JSON.parse(localStorage.getItem("tm-ui")||"{}"),{live:false})}catch(x){};if(["log","files","terminal"].includes(ui.tab)){ui.panel=ui.tab==="log"?"logs":ui.tab;ui.tab="overview"}window.ui=ui;
 const getProjSlug=()=>{
   try {
@@ -983,7 +1002,7 @@ function toast(m){$("#toast").textContent=m;clearTimeout(window.__tt);window.__t
 function hot(h){const d=new DOMParser().parseFromString(h,"text/html"),css=d.getElementById("css"),v=d.getElementById("view").textContent;if(css.textContent!==$("#css").textContent)$("#css").textContent=css.textContent;
 if(false){}if(d.getElementById("core").textContent!==$("#core").textContent){location.reload();return}morph(document.body,d.body);paint()}
 /* ---- command runner + terminal-style console */
-const rs=c=>(window.RUNS[c]||{}).state||"idle",setLast=c=>{if(c.startsWith("git "))LASTG=c;else LASTP=c};
+const rs=c=>(window.RUNS[c]||{}).state||"idle",setLast=c=>{if(c.startsWith("git "))LASTG=c;else LASTP=c;LASTD=c};
 const EB=(l,c,i="play")=>{const s=rs(c),r=window.RUNS[c];return`<button class="cmd ${s}" data-exec="${e(c)}" title="${e(c)}  (shift-click: run in a terminal tab)">${s==="running"?'<i class="spin"></i>':s==="passed"?ic("ok"):s==="failed"?ic("x"):ic(i)}${e(l)}${s==="running"&&r&&r.start?` <small class="mono" data-live-cmd="${e(c)}" style="font-size:10px;opacity:.85">${fmt(Date.now()-r.start)}</small>`:""}</button>`};
 function termView(r){const L=r.tail||[];let hid=0;const out=[];L.forEach(l=>{if(/will be replaced by (CRLF|LF)/.test(l))hid++;else out.push(l)});
 const cls=l=>/^\s*(fatal|error)/i.test(l)?"er":/^\s*warn/i.test(l)?"wn":/^hint:/i.test(l)||/^(\+\+\+|---)/.test(l)?"dm":/^\+/.test(l)?"gn":/^-/.test(l)?"er":/^(@@|##|On branch)/.test(l)?"cy":/^\s*[MADRC?!]{1,2}\s/.test(l)?"wn":"";
@@ -992,7 +1011,7 @@ const quip=r.state==="running"?"trailing it…":r.state==="passed"?(L.length===1
 const tfSpan=r.state==="running"?`<span data-live-cmd="${e(r.cmd)}">${fmt(Date.now()-(r.start||Date.now()))}</span> running…`:fmt(r.ms)+" · exit "+(r.code||0);
 return`<div class="tw" data-k="tw"><div class="tb"><span class="d" style="background:#ff6b6b"></span><span class="d" style="background:#f5cf6b"></span><span class="d" style="background:#6ee7a0"></span><span style="margin-left:6px;display:inline-flex;align-items:center">${LOGO(14,13)}TrackMark · ${r.cmd.startsWith("git ")?"git":"shell"}</span><span class="sp"></span><span class="st ${r.state}">${r.state}</span>${r.state==="running"?`<button class="gh2" style="background:#161826;color:#d7d9e6;border-color:#2a2e48" data-stop="${e(r.cmd)}">stop</button>`:""}</div><pre class="tx"><span class="pm">❯</span> ${e(r.cmd)}\n${body||(r.state==="running"?"":'<span class="dm">(no output)</span>')}</pre><div class="tf"><span>${tfSpan}</span><span class="q">${quip}</span></div></div>`}
 const con=k=>{const r=window.RUNS[k==="g"?LASTG:LASTP];return r?termView(r):""};
-async function runExec(cmd){window.RUNS[cmd]={...(window.RUNS[cmd]||{}),cmd,state:"running",start:Date.now(),tail:[],ms:0,code:null};setLast(cmd);paint();const[ok,er]=await api("POST","/api/run",{cmd});if(!ok){delete window.RUNS[cmd];paint();toast(String(er))}}
+async function runExec(cmd){window.RUNS[cmd]={...(window.RUNS[cmd]||{}),cmd,state:"running",start:Date.now(),tail:[],ms:0,code:null};ui.devRunSel=cmd;setLast(cmd);paint();const[ok,er]=await api("POST","/api/run",{cmd});if(!ok){delete window.RUNS[cmd];paint();toast(String(er))}}
 const waitDone=c=>new Promise(res=>{const t=setInterval(()=>{const s=(window.RUNS[c]||{}).state;if(s&&s!=="running"){clearInterval(t);res(s)}},150)});
 async function runAll(cmds){for(const c of cmds){await runExec(c);const s=await waitDone(c);if(s!=="passed"){toast("stopped at "+c+" ("+s+")");break}}}
 /* ---- terminal tab: tabbed sessions */
@@ -1533,10 +1552,13 @@ else if(a==="dock-calendar"){openDatePicker("",ymd(new Date()),()=>{})}
 else if(a==="files-view"){ui.filesView=b.dataset.v==="tree"?"tree":"treemap";save();paint()}
 else if(a==="panel-tall"){ui.panelH=ui.panelH>380?300:Math.min(Math.round(innerHeight*0.62),640);save();paint()}
 else if(a==="panel-close"){ui.panel="";save();paint()}
+else if(a==="dev-run"){const c=(ui.devCmd||"").trim();if(c)runExec(c)}
+else if(a==="dev-sel"){ui.devRunSel=b.dataset.cmd||"";save();paint()}
 else if(a==="pal")openPal()};
 $("#app").addEventListener("click",appClick);$("#bpanel").addEventListener("click",appClick);
 const onUiInput=x=>{const t=x.target,k=t.dataset.ui;if(k){ui[k]=t.type==="checkbox"?t.checked:t.value;save();paint()}};
 const onUiToggle=x=>{const d=x.target;if(d.classList&&d.classList.contains("lr")){const id=d.dataset.k;if(d.open){window.LX.add(id);loadLog(id);paint()}else window.LX.delete(id)}};
+$("#app").addEventListener("keydown",x=>{if(x.key==="Enter"&&x.target&&x.target.dataset&&x.target.dataset.ui==="devCmd"){x.preventDefault();const c=(ui.devCmd||"").trim();if(c)runExec(c)}});
 $("#app").addEventListener("input",onUiInput);$("#bpanel").addEventListener("input",onUiInput);
 $("#app").addEventListener("toggle",onUiToggle,true);$("#bpanel").addEventListener("toggle",onUiToggle,true);
 $("#app").addEventListener("mouseover",x=>{const c=x.target.closest(".gh i[data-d]"),i=$("#hminfo");if(c&&i)i.textContent=(+c.dataset.n?c.dataset.n+" commit"+(c.dataset.n==="1"?"":"s"):"no commits")+" \u00b7 "+c.dataset.d+(c.dataset.s?" \u00b7 "+c.dataset.s:"")});

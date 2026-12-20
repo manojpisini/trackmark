@@ -509,3 +509,9 @@ def test_bottom_panel_and_files_toggle_assets():
     assert 'id="bpanel"' in html and 'id="bp-logs"' in html and 'id="bp-files"' in html and 'id="term"' in html
     assert "#bpanel{" in css and ".bp-pane.on{" in css and ".dock-panels{" in css
     assert 'data-act="dock-calendar"' in js and 'files-view' in js and '"treemap","Treemap"' in js and '"tree","File tree"' in js
+
+
+def test_dev_headless_runner_assets():
+    root = Path(__file__).resolve().parent.parent
+    js = (root / "src/trackmark/web/assets/dashboard.js").read_text("utf-8", errors="replace")
+    assert "Headless Command Runner" in js and 'data-act="dev-run"' in js and 'data-act="dev-sel"' in js
