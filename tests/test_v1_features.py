@@ -406,3 +406,69 @@ def test_agent_catalog_identities_departments_and_no_gender_metadata(tmp_path):
     # Config PUT also normalizes catalog data (never stores gender metadata).
     r = c.put("/api/config", json={"agent_catalog": {"agents": [{"name": "Kai Stone", "gender": "nonbinary", "department": "engineering"}]}}, headers={**h, "x-tm-project": "demo"})
     assert r.status_code == 200 and "gender" not in json.dumps(disk) and "gender" not in json.dumps(c.get("/api/state", headers={**h, "x-tm-project": "demo"}).json()["agentCatalog"])
+
+
+def test_ci_workflow_history_and_failure_analysis(tmp_path, monkeypatch):
+    from trackmark.core import ciinfo, gitinfo
+    root = tmp_path / "repo"
+    wf = root / ".github" / "workflows"
+    wf.mkdir(parents=True)
+    (wf / "ci.yml").write_text(
+        "name: CI\non:\n  push:\n    branches: [main]\n  pull_request:\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - name: Tests\n        run: pytest -q\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: python -m build\n",
+        "utf-8",
+    )
+    (root / ".gitlab-ci.yml").write_text("stages: [test]\ntest:\n  script:\n    - pytest -q\n  rules:\n    - when: manual\n", "utf-8")
+    wfs = ciinfo.detect_workflows(root)
+    ghci = next(w for w in wfs if w["file"].endswith("ci.yml"))
+    assert ghci["name"] == "CI" and ghci["triggers"] == ["push", "pull_request"]
+    assert ghci["jobs"] == ["test", "build"] and "pytest -q" in ghci["commands"] and "actions/checkout@v4" in ghci["actions"]
+    gl = next(w for w in wfs if w["file"] == ".gitlab-ci.yml")
+    assert "test" in gl["jobs"] and "pytest -q" in gl["commands"]
+
+    runs = [
+        {"workflowName": "CI", "conclusion": "FAILURE", "status": "COMPLETED", "createdAt": "2026-12-19T10:00:00Z", "updatedAt": "2026-12-19T10:03:00Z", "headBranch": "main", "event": "push", "databaseId": 5, "url": "https://x/5"},
+        {"workflowName": "CI", "displayTitle": "fix tests", "conclusion": "FAILURE", "status": "COMPLETED", "createdAt": "2026-12-19T09:00:00Z", "updatedAt": "2026-12-19T09:02:00Z", "headBranch": "feature/a", "event": "pull_request", "databaseId": 4},
+        {"workflowName": "CI", "conclusion": "SUCCESS", "status": "COMPLETED", "createdAt": "2026-12-18T10:00:00Z", "updatedAt": "2026-12-18T10:01:00Z", "headBranch": "main", "event": "push", "databaseId": 3},
+        {"workflowName": "Deploy", "conclusion": "SUCCESS", "status": "COMPLETED", "createdAt": "2026-12-19T11:00:00Z", "updatedAt": "2026-12-19T11:04:00Z", "headBranch": "main", "event": "workflow_dispatch", "databaseId": 2},
+        {"workflowName": "Deploy", "conclusion": None, "status": "IN_PROGRESS", "createdAt": "2026-12-19T12:00:00Z", "headBranch": "main", "event": "workflow_dispatch", "databaseId": 1},
+    ]
+    rep = ciinfo.analyze_runs(runs, workflows=wfs, checks=[{"pr": 7, "check": "unit-tests", "conclusion": "failure", "url": "https://x/check"}])
+    s = rep["summary"]
+    assert s["total"] == 5 and s["passed"] == 2 and s["failed"] == 2 and s["pending"] == 1 and s["success_rate"] == 50 and s["failing_workflows"] == 1
+    assert s["latest_failure"]["workflow"] == "CI" and s["latest_failure"]["id"] == "5"
+    ci = next(w for w in rep["workflows"] if w["name"] == "CI")
+    assert ci["failure_streak"] == 2 and ci["flaky"] is True and ci["failure_rate"] == 67 and ci["avg_duration_s"] == 120
+    dep = next(w for w in rep["workflows"] if w["name"] == "Deploy")
+    assert dep["pending"] == 1 and dep["last_conclusion"] == "pending" and dep["flaky"] is False
+    an = rep["analysis"]
+    assert any("2-run failure streak" in h for h in an["hints"]) and any("Flaky workflow CI" in h for h in an["hints"])
+    assert any("unit-tests" in h and "#7" in h for h in an["hints"])
+    assert an["repeated_failures"] == [{"name": "CI", "streak": 2}] and an["failing_checks"][0]["check"] == "unit-tests"
+    assert an["by_branch"][0]["branch"] == "main" and an["by_branch"][0]["failed"] == 1
+    assert "CI" not in an["unrun_workflows"]
+    glrun = ciinfo.normalize_run({"id": 9, "ref": "main", "status": "success", "source": "push", "created_at": "2026-12-19T10:00:00Z"})
+    assert glrun["branch"] == "main" and glrun["conclusion"] == "success" and glrun["event"] == "push"
+
+    empty = ciinfo.ci_report(root)
+    assert empty["ok"] and empty["summary"]["total"] == 0 and "CI" in empty["analysis"]["unrun_workflows"] and len(empty["configured"]) == 2
+
+    # Offline: forge still exposes local workflow discovery when gh is absent.
+    monkeypatch.setattr(gitinfo.shutil, "which", lambda x: None)
+    off = gitinfo.forge(root)
+    assert off["ok"] is False and "gh" in off["why"] and off["ci"]["configured"]
+
+    # With gh present, history and failing PR checks flow into the analysis.
+    class R:
+        def __init__(self, stdout): self.returncode, self.stdout = 0, stdout
+    def fake_run(cmd, **kw):
+        if cmd[:2] == ["gh", "pr"]:
+            return R(json.dumps([{"number": 7, "title": "Fix parser", "headRefName": "feature/a", "isDraft": False, "url": "https://x/pr/7",
+                                  "statusCheckRollup": [{"name": "unit-tests", "conclusion": "FAILURE", "status": "COMPLETED", "detailsUrl": "https://x/check"}]}]))
+        if cmd[:2] == ["gh", "run"]:
+            return R(json.dumps(runs))
+        return R("[]")
+    monkeypatch.setattr(gitinfo.shutil, "which", lambda x: "/usr/bin/gh")
+    monkeypatch.setattr(gitinfo.subprocess, "run", fake_run)
+    on = gitinfo.forge(root)
+    assert on["ok"] and on["prs"][0]["ci"] == "failing"
+    assert on["ci"]["summary"]["failed"] == 2 and on["ci"]["analysis"]["failing_checks"][0]["check"] == "unit-tests"

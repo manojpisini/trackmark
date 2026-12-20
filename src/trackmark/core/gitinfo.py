@@ -1,5 +1,6 @@
 """Git facts for the dashboard: commits, graph, tags/releases, hotspots, plan history, GitHub/GitLab review state, and the commit-msg hook."""
 from trackmark.core.plan import *  # noqa: F401,F403
+from trackmark.core import ciinfo
 
 
 _TC = {}
@@ -55,34 +56,47 @@ def history(root, cfg, limit=80):
 
 
 def forge_gitlab(root):
-    """Merge requests + pipeline state via the GitLab CLI (glab) when installed and logged in (read-only)."""
-    if not shutil.which("glab"): return {"ok": False, "why": "GitLab CLI (glab) is not installed"}
+    """Merge requests + pipeline state/history via the GitLab CLI (glab) when installed and logged in (read-only)."""
+    if not shutil.which("glab"): return {"ok": False, "why": "GitLab CLI (glab) is not installed", "ci": ciinfo.ci_report(root)}
     def j(path):
         try: r = subprocess.run(["glab", "api", path], cwd=root, capture_output=True, text=True, timeout=25); return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
         except Exception: return None
     mrs = j("projects/:id/merge_requests?state=opened&per_page=15")
-    if mrs is None: return {"ok": False, "why": "glab could not read this repo (no GitLab remote, or run: glab auth login)"}
+    if mrs is None: return {"ok": False, "why": "glab could not read this repo (no GitLab remote, or run: glab auth login)", "ci": ciinfo.ci_report(root)}
+    pipelines = j("projects/:id/pipelines?per_page=30") or []
     cimap = {"success": "passing", "failed": "failing", "canceled": "failing", "running": "pending", "pending": "pending", "created": "pending", "manual": "pending"}; byref = {}
-    for p in (j("projects/:id/pipelines?per_page=30") or []): byref.setdefault(p.get("ref"), p.get("status"))
-    return {"ok": True, "host": "gitlab", "prs": [{"n": m["iid"], "t": m["title"], "b": m["source_branch"], "draft": bool(m.get("draft") or m.get("work_in_progress")), "url": m.get("web_url", ""),
-            "ci": cimap.get(byref.get(m["source_branch"]) or (m.get("head_pipeline") or {}).get("status") or "", "none")} for m in mrs],
-            "issues": [{"n": i["iid"], "t": i["title"], "url": i.get("web_url", "")} for i in (j("projects/:id/issues?state=opened&per_page=15") or [])]}
+    for p in pipelines: byref.setdefault(p.get("ref"), p.get("status"))
+    prs = [{"n": m["iid"], "t": m["title"], "b": m["source_branch"], "draft": bool(m.get("draft") or m.get("work_in_progress")), "url": m.get("web_url", ""),
+            "ci": cimap.get(byref.get(m["source_branch"]) or (m.get("head_pipeline") or {}).get("status") or "", "none")} for m in mrs]
+    checks = [{"pr": p["n"], "title": p["t"], "check": "pipeline", "conclusion": "failure", "url": p["url"]} for p in prs if p["ci"] == "failing"]
+    return {"ok": True, "host": "gitlab", "prs": prs,
+            "issues": [{"n": i["iid"], "t": i["title"], "url": i.get("web_url", "")} for i in (j("projects/:id/issues?state=opened&per_page=15") or [])],
+            "ci": ciinfo.ci_report(root, runs=pipelines, checks=checks)}
 
 
 def forge(root):
     if "gitlab" in (git(root, "remote", "get-url", "origin") or "").lower(): return forge_gitlab(root)
-    """Open PRs + CI state via the GitHub CLI when it is installed and logged in (read-only)."""
-    if not shutil.which("gh"): return {"ok": False, "why": "GitHub CLI (gh) is not installed"}
+    """Open PRs, CI history and failure analysis via the GitHub CLI (read-only); local workflows always work offline."""
+    if not shutil.which("gh"): return {"ok": False, "why": "GitHub CLI (gh) is not installed", "ci": ciinfo.ci_report(root)}
     def j(*a):
         try: r = subprocess.run(["gh", *a], cwd=root, capture_output=True, text=True, timeout=25); return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
         except Exception: return None
     prs = j("pr", "list", "--limit", "15", "--json", "number,title,headRefName,isDraft,statusCheckRollup,url")
-    if prs is None: return {"ok": False, "why": "gh could not read this repo (no GitHub remote, or run: gh auth login)"}
+    if prs is None: return {"ok": False, "why": "gh could not read this repo (no GitHub remote, or run: gh auth login)", "ci": ciinfo.ci_report(root)}
+    runs = j("run", "list", "--limit", "30", "--json", "databaseId,name,displayTitle,workflowName,headBranch,event,status,conclusion,createdAt,updatedAt,url,headSha") or []
     def ci(p):
         cs = p.get("statusCheckRollup") or []
-        return "failing" if any(c.get("conclusion") in ("FAILURE", "TIMED_OUT", "CANCELLED") for c in cs) else "pending" if any(c.get("status") not in ("COMPLETED", None) for c in cs) else "passing" if cs else "none"
-    return {"ok": True, "prs": [{"n": p["number"], "t": p["title"], "b": p["headRefName"], "draft": p["isDraft"], "ci": ci(p), "url": p["url"]} for p in prs],
-            "issues": [{"n": i["number"], "t": i["title"], "url": i["url"]} for i in (j("issue", "list", "--limit", "15", "--json", "number,title,url") or [])]}
+        return "failing" if any(str(c.get("conclusion") or c.get("state") or "").upper() in ("FAILURE", "TIMED_OUT", "CANCELLED", "ERROR", "ACTION_REQUIRED") for c in cs) else "pending" if any(c.get("status") not in ("COMPLETED", None) for c in cs) else "passing" if cs else "none"
+    checks = []
+    for p in prs:
+        for c in p.get("statusCheckRollup") or []:
+            concl = str(c.get("conclusion") or c.get("state") or "").lower()
+            if concl in ("failure", "timed_out", "cancelled", "error", "action_required"):
+                checks.append({"pr": p["number"], "title": p["title"], "check": c.get("name") or c.get("context") or "check",
+                               "conclusion": concl, "url": c.get("detailsUrl") or c.get("targetUrl") or p.get("url", "")})
+    return {"ok": True, "host": "github", "prs": [{"n": p["number"], "t": p["title"], "b": p["headRefName"], "draft": p["isDraft"], "ci": ci(p), "url": p["url"]} for p in prs],
+            "issues": [{"n": i["number"], "t": i["title"], "url": i["url"]} for i in (j("issue", "list", "--limit", "15", "--json", "number,title,url") or [])],
+            "ci": ciinfo.ci_report(root, runs=runs, checks=checks)}
 
 
 def gitinfo(root, cfg, ids, links=None):
