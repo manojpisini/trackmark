@@ -12,7 +12,25 @@
 <script src="/vendor/addon-fit.js"></script>
 </head><body>
 <div id="app" data-hold></div>
-<div id="term" data-hold style="display:none"><div id="tabs-t"></div><div id="term-wrap"><div id="term-in"></div></div></div>
+<div id="bpanel" data-hold hidden role="region" aria-label="Shared bottom panel">
+  <div class="bp-top">
+    <div class="bp-tabs" role="tablist" aria-label="Bottom panel views">
+      <button type="button" class="bp-tab" data-act="panel" data-panel="terminal" role="tab" aria-selected="false">Terminal</button>
+      <button type="button" class="bp-tab" data-act="panel" data-panel="logs" role="tab" aria-selected="false">Logs</button>
+      <button type="button" class="bp-tab" data-act="panel" data-panel="files" role="tab" aria-selected="false">Files</button>
+    </div>
+    <span class="m bp-hint" id="bp-hint"></span>
+    <span class="sp"></span>
+    <button type="button" class="gh2 sm" id="bp-tall" title="Toggle tall panel" aria-label="Toggle tall panel">Tall</button>
+    <button type="button" class="gh2 sm" id="bp-close" title="Close panel" aria-label="Close panel">Close</button>
+  </div>
+  <div class="bp-body" id="bp-body">
+    <div id="term" class="bp-pane" data-panel="terminal"><div id="tabs-t"></div><div id="term-wrap"><div id="term-in"></div></div></div>
+    <div id="bp-logs" class="bp-pane" data-panel="logs"></div>
+    <div id="bp-files" class="bp-pane" data-panel="files"></div>
+  </div>
+  <div id="bp-grip" class="bp-grip" title="Drag to resize panel"></div>
+</div>
 <div id="pal" data-hold hidden role="dialog" aria-modal="true" aria-label="Command palette"><input id="pali" placeholder="Go to a tab · run a command · open a task…" aria-label="Command palette"><div id="pall" role="listbox"></div></div>
 <div id="dp-modal" data-hold hidden role="dialog" aria-modal="true" aria-label="Select deadline date">
   <div id="dp-box">

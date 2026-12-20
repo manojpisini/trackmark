@@ -40,7 +40,7 @@ EXIT = re.compile(r"^> \*\*Exit:\*\* (.*?)(?: · \*\*Est:\*\* (.*))?$")
 from trackmark._version import __version__ as VERSION
 
 
-DEF = {"commit_rules": {}, "terminal_mode": "off", "exclude": [], "precision": "standard", "progress": "evidence", "docs": [], "mode": "existing", "onboarding": False, "rules": [], "work_hours": 6, "terminal": False, "term_idle_min": 30, "term_max": 6, "name": "project", "plan": ".tm/PLAN.md", "host": "127.0.0.1", "port": 8765, "git_days": 371}
+DEF = {"commit_rules": {}, "scopes": [], "agent_catalog": {}, "agent_voice": {"tone": "direct", "voice": "concise", "personality": "pragmatic"}, "terminal_mode": "off", "exclude": [], "precision": "standard", "progress": "evidence", "docs": [], "mode": "existing", "onboarding": False, "rules": [], "work_hours": 6, "terminal": False, "term_idle_min": 30, "term_max": 6, "name": "project", "plan": ".tm/PLAN.md", "host": "127.0.0.1", "port": 8765, "git_days": 371}
 
 
 def tm_home():

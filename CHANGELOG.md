@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.4] - 2026-12-20
+
+- Added direct project dashboard launcher (`tm open`), expanded ticket records with scope/timeline/comments/resolutions, and added unresolved ticket triage alerts.
+- Added configurable agent identities, department catalog, tone/voice/personality settings, scoped task generation, and modular commit rules.
+- Added CI/CD workflow discovery and failure analysis, persistent footer dock with live status/calendar/resource indicators, and shared bottom panel for Terminal, Logs, and Files (Treemap/File tree).
+- Added Dev headless command runner with live output, Codebase attack-surface/findings/snapshots analysis with optional Trail of Bits integration, consolidated Settings, and tab-width stability fixes.
+- Fixed terminal attachment guard in `serve` and cleaned up remaining project naming references.
+
 ## [1.0.3] - 2026-12-16
 
 - Enabled dashboard controlled terminal sessions per project without restarts.
