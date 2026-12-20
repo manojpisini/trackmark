@@ -577,3 +577,11 @@ def test_settings_config_consolidation(tmp_path):
     assert j["agent_voice"]["tone"] == "analytical"
     js = (Path(__file__).resolve().parent.parent / "src/trackmark/web/assets/dashboard.js").read_text("utf-8", errors="replace")
     assert "Modular Commit Rules" in js and "Agent Tone, Voice" in js and "Direct Startup Launcher" in js
+
+
+def test_tab_width_stability_and_onboarding_css():
+    root = Path(__file__).resolve().parent.parent
+    dcss = (root / "src/trackmark/web/assets/dashboard.css").read_text("utf-8", errors="replace")
+    ocss = (root / "src/trackmark/web/assets/onboard.css").read_text("utf-8", errors="replace")
+    assert "scrollbar-gutter:stable" in dcss and "overflow-y:scroll" in dcss
+    assert "scrollbar-gutter:stable" in ocss and "overflow-y:scroll" in ocss
