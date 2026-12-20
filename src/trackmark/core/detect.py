@@ -269,8 +269,55 @@ def top_entries(p, exclude=()):
     return sorted(out, key=lambda x: -x["size"])
 
 
-def interpret(p, docs, precision="standard"):
-    """Deterministic reading of plan-like documents (no AI): headings -> phases, checkboxes (plus plain bullets when fine-grained) -> tasks."""
+SCOPE_CATALOG = [
+    {"id": "core", "label": "Core functionality", "desc": "Main behaviour, data flow and integration work.", "phases": [
+        ("Core behaviour baseline", "Map and verify the primary behaviour of the existing system"),
+        ("Core implementation", "Implement the primary product or service behaviour end to end")]},
+    {"id": "testing", "label": "Testing & quality", "desc": "Automated tests, coverage and regression checks.", "phases": [
+        ("Testing baseline", "Run the existing test suite and capture the baseline")]},
+    {"id": "security", "label": "Security & hardening", "desc": "Input validation, dependency risk and attack surface reduction.", "phases": [
+        ("Security review", "Review authentication, input handling and dependency risk")]},
+    {"id": "frontend", "label": "Frontend & UX", "desc": "Screens, interaction flows and accessibility.", "phases": [
+        ("Frontend flows", "Build and verify the primary user-facing flows")]},
+    {"id": "docs", "label": "Documentation", "desc": "Usage docs, architecture notes and contributor guidance.", "phases": [
+        ("Documentation", "Document usage, architecture decisions and contribution steps")]},
+    {"id": "release", "label": "Release & operations", "desc": "Packaging, CI/CD and deployment readiness.", "phases": [
+        ("Release readiness", "Verify packaging, CI checks and release steps")]},
+]
+
+SCOPE_TASKS = {
+    "core": ["Run {build} and record the current baseline result", "Review the main entry point and list the core behaviours it owns", "Implement the next core behaviour change with a focused test", "Verify the core flow end to end with {test}"],
+    "testing": ["Run {test} and record the baseline pass/fail counts", "Add tests for the highest-risk untested path", "Add a regression test for the latest fixed defect", "Verify {test} passes cleanly before release"],
+    "security": ["Scan dependencies and note exploitable advisories", "Validate input boundaries on every public entry point", "Review secret handling and confirm none reach logs", "Add an authorization check where a route mutates data"],
+    "frontend": ["Inspect the main user flow and note interaction gaps", "Implement the primary screen state and loading feedback", "Verify keyboard access and visible focus on controls", "Check responsive layout at mobile and desktop widths"],
+    "docs": ["Document how to install and run the project locally", "Record architecture decisions and module boundaries", "Add troubleshooting notes for common failures", "Verify README commands match the detected commands"],
+    "release": ["Confirm {build} produces the release artifact", "Verify CI runs {test} on every change", "Document the tagged release and rollback steps", "Check packaging metadata and changelog before release"],
+}
+
+
+def scope_catalog():
+    return [{"id": s["id"], "label": s["label"], "desc": s["desc"]} for s in SCOPE_CATALOG]
+
+
+def scoped_phases(p, scopes=None, precision="standard"):
+    """Generate deterministic starter phases/tasks for the work scopes chosen during onboarding."""
+    ids = list(dict.fromkeys(s for s in (scopes or []) if any(c["id"] == s for c in SCOPE_CATALOG)))
+    if not ids: return []
+    try: cmds = detect(p).get("commands", {})
+    except Exception: cmds = {}
+    build = cmds.get("build") or "the build command"; test = cmds.get("test") or "the test suite"
+    cap = {"outline": 2, "standard": 4, "fine": 6}.get(precision, 4)
+    out = []
+    for sid in ids:
+        cat = next(s for s in SCOPE_CATALOG if s["id"] == sid)
+        for title, exit_ in cat["phases"]:
+            tasks = [t.format(build=build, test=test) for t in SCOPE_TASKS.get(sid, [])][:cap]
+            out.append({"title": title, "src": f"scope:{sid}", "exit": exit_, "scope": sid, "tasks": [{"text": t, "done": False} for t in tasks]})
+    return out
+
+
+def interpret(p, docs, precision="standard", scopes=None):
+    """Deterministic reading of plan-like documents (no AI): headings -> phases, checkboxes (plus plain bullets when fine-grained) -> tasks. Optional selected scopes generate additional starter phases."""
     cap = {"outline": 0, "standard": 14, "fine": 40}.get(precision, 14); phases, order = {}, []
     for d in docs:
         if d["kind"] not in ("plan", "doc", "spec", "brief"): continue
@@ -287,7 +334,12 @@ def interpret(p, docs, precision="standard"):
             phases[k]["tasks"].append({"text": re.sub(r"\s+", " ", re.sub(r"[`*_]|\[([^\]]+)\]\([^)]*\)", r"\1", (cb or bl)[2 if cb else 1])).strip()[:140], "done": bool(cb and cb[1] != " ")})
     out = [phases[k] for k in order][:12]
     for x in out: x["tasks"] = x["tasks"][:cap]
-    return {"phases": out, "tasks": sum(len(x["tasks"]) for x in out), "done": sum(t["done"] for x in out for t in x["tasks"])}
+    extra = scoped_phases(p, scopes, precision)
+    if extra:
+        have = {x["title"].strip().lower() for x in out}
+        out = [x for x in out if x["title"].strip().lower() not in {e_["title"].lower() for e_ in extra}] + [x for x in extra if x["title"].strip().lower() not in have]
+    return {"phases": out, "tasks": sum(len(x["tasks"]) for x in out), "done": sum(t["done"] for x in out for t in x["tasks"]),
+            "scopes": list(dict.fromkeys(s for s in (scopes or []) if any(c["id"] == s for c in SCOPE_CATALOG)))}
 
 
 def categorize_dep(name):

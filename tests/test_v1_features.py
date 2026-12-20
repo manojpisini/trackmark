@@ -299,3 +299,53 @@ def test_ticket_triage_alerts_and_state(tmp_path):
     tri = tm.ticket_triage(rows)
     assert [a["kind"] for a in tri["alerts"][:2]] == ["breached", "at-risk"] and tri["breached"] == 1 and tri["at_risk"] == 1
     assert tri["groups"]["breached"] == ["T-0001"] and "T-0002" in tri["groups"]["needs_context"]
+
+
+def test_onboarding_scoped_tasks_and_modular_commit_rules(tmp_path):
+    from starlette.applications import Starlette
+    from starlette.middleware import Middleware
+    from starlette.middleware.trustedhost import TrustedHostMiddleware
+    from starlette.routing import Route
+    from trackmark.server import onboard
+    from trackmark.core import commitrules
+    app = Starlette(routes=[Route(f"/api/{k}", onboard.route(f), methods=["POST"]) for k, f in onboard.API.items()],
+                    middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=["testserver"])])
+    c = TestClient(app); h = {"x-tm-token": onboard.TOKEN}
+    opts = c.post("/api/options", json={}, headers=h).json()
+    assert len(opts["scopes"]) >= 5 and any(s["id"] == "security" for s in opts["scopes"])
+    assert len(opts["rule_modules"]) >= 5 and any(m["id"] == "past_tense" for m in opts["rule_modules"])
+
+    p = tmp_path / "proj"; (p / "docs").mkdir(parents=True)
+    (p / "docs" / "roadmap.md").write_text("# R\n\n## One\n- [ ] Ship widget\n")
+    it = c.post("/api/interpret", json={"path": str(p), "docs": ["docs/roadmap.md"], "precision": "standard", "scopes": ["security", "testing"]}, headers=h).json()
+    titles = [ph["title"] for ph in it["phases"]]
+    assert "Security review" in titles and "Testing baseline" in titles and "One" in titles and it["scopes"] == ["security", "testing"]
+    assert any(t["text"].startswith("Validate input") for ph in it["phases"] for t in ph["tasks"])
+
+    r = c.post("/api/install", json={"path": str(p), "name": "P", "goal": "ship it", "docs": ["docs/roadmap.md"], "precision": "standard", "seed": True, "mode": "existing",
+                                     "scopes": ["security", "bogus"], "commit_rules": {"enabled": True, "modules": ["past_tense", "surface", "nope"]}}, headers=h).json()
+    assert r["ok"], r
+    cfg = json.loads((p / ".tm" / "config.json").read_text("utf-8"))
+    assert cfg["scopes"] == ["security"] and cfg["commit_rules"] == {"enabled": True, "modules": ["past_tense", "surface"]}
+    md = (p / cfg["plan"]).read_text("utf-8")
+    assert "### P1 · Security review" in md or "Security review" in md
+    agents = (p / "AGENTS.md").read_text("utf-8")
+    assert "Selected work scopes: **security**" in agents and "Commit-message rules enabled: past_tense, surface" in agents
+
+    # Modular rule groups: turning a group off removes only that group's checks.
+    E, W = commitrules.problems("Updated export", {"modules": ["past_tense"]})
+    assert not E and not W
+    E2, _ = commitrules.problems("Updated export", {"modules": ["past_tense", "specific"]})
+    assert any("too short" in x for x in E2)
+    assert commitrules.problems("anything goes", {"enabled": False}) == ([], [])
+    assert commitrules.problems("Fixed the export path", {"modules": ["specific", "length", "surface"]})[0] == []
+
+    # CLI init accepts the same scopes and commit rule choices.
+    app2 = tmp_path / "cli-app"
+    r1 = run(tmp_path, "init", "cli-app", "--headless", "--scopes", "docs,release", "--commit-modules", "past_tense,length")
+    assert r1.returncode == 0, r1.stderr
+    cfg2 = json.loads((app2 / ".tm" / "config.json").read_text("utf-8"))
+    assert cfg2["scopes"] == ["docs", "release"] and cfg2["commit_rules"] == {"enabled": True, "modules": ["past_tense", "length"]}
+    r2 = run(tmp_path, "init", "off-app", "--headless", "--no-commit-rules")
+    assert r2.returncode == 0, r2.stderr
+    assert json.loads((tmp_path / "off-app" / ".tm" / "config.json").read_text("utf-8"))["commit_rules"] == {"enabled": False}

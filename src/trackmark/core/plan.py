@@ -231,21 +231,23 @@ def parse_impl(text):
     return out
 
 
-def seed_into(root, cfg, precision="standard", progress="evidence", docs=None):
+def seed_into(root, cfg, precision="standard", progress="evidence", docs=None, scopes=None):
     """Script-side heavy lifting: read plan-like documents deterministically and create phases/tasks (origin 'import'). progress: evidence|trust|none."""
     from trackmark.core import detect
     allk = detect.find_docs(root, cfg.get("exclude", [])); docs = docs if docs is not None else ([x for x in allk if x["path"] in cfg.get("docs", [])] or allk)
-    it = detect.interpret(root, docs, precision); f = root / cfg["plan"]; md = f.read_bytes().decode("utf-8"); ph, _ = parse(md)
+    sc = scopes if scopes is not None else (cfg.get("scopes") or [])
+    it = detect.interpret(root, docs, precision, scopes=sc); f = root / cfg["plan"]; md = f.read_bytes().decode("utf-8"); ph, _ = parse(md)
     norm = lambda x: re.sub(r"\W+", " ", SRC.sub("", EST.sub("", AFTER.sub("", x))).lower()).strip(); known = {norm(t["t"]) for p in ph for t in p["tasks"]}
     nxt = max([int(re.sub(r"\D", "", p["id"]) or 0) for p in ph] + [0]) + 1; made = [0, 0, 0]
     for p in it["phases"]:
         tasks = [t for t in p["tasks"] if norm(t["text"]) not in known]
         if not tasks and precision != "outline": continue
-        pid = f"P{nxt}"; nxt += 1; md = md_add_phase(md, pid, p["title"], f"every item of '{p['title']}' done and verified", "TBD", "import"); made[0] += 1
+        pid = f"P{nxt}"; nxt += 1; md = md_add_phase(md, pid, p["title"], p.get("exit") or f"every item of '{p['title']}' done and verified", "TBD", "import"); made[0] += 1
         for t in tasks:
             md, tid = md_add_task(md, pid, t["text"] + " (src: import)"); known.add(norm(t["text"])); made[1] += 1
             if t["done"] and progress == "trust": md = set_box(md, tid, "x"); md, _ = append_log(root, md, "trailmark-seed", f"{tid} [done]", f"ticked in {p['src']} (UNVERIFIED - trusted by your onboarding choice)", "warn"); made[2] += 1
-    md, _ = append_log(root, md, "trailmark-seed", "plan [note]", f"seeded {made[0]} phases / {made[1]} tasks from {len(docs)} documents ({precision}); {made[2]} marked done from checkboxes (unverified)", "info" if not made[2] else "warn")
+    note = f"seeded {made[0]} phases / {made[1]} tasks from {len(docs)} documents ({precision}{'; scopes: ' + ', '.join(it.get('scopes', [])) if it.get('scopes') else ''})"
+    md, _ = append_log(root, md, "trailmark-seed", "plan [note]", f"{note}; {made[2]} marked done from checkboxes (unverified)", "info" if not made[2] else "warn")
     wr(f, md); sync(root, cfg); return f"seeded {made[0]} phases, {made[1]} tasks ({made[2]} marked done from document checkboxes, unverified)"
 
 

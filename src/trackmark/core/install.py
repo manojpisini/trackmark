@@ -96,7 +96,7 @@ def agents_section(d, keep=None):
     if keep: set_profile(d, keep)
 
 
-def install_project(d, name=None, goal="", prof=None, ignore=True, agents_files=False, mode="existing", docs=(), exclude=(), precision="standard", progress="evidence", seed=False, brief_file="", hooks=False, vendored=False, target_date=""):
+def install_project(d, name=None, goal="", prof=None, ignore=True, agents_files=False, mode="existing", docs=(), exclude=(), precision="standard", progress="evidence", seed=False, brief_file="", hooks=False, vendored=False, target_date="", scopes=None, commit_rules=None):
     """The one install routine (CLI `init` and the onboarding UI both call it). Idempotent; never overwrites your plan, your AGENTS.md text or tooling you edited."""
     d = Path(d).resolve()
     if vendored:
@@ -108,6 +108,15 @@ def install_project(d, name=None, goal="", prof=None, ignore=True, agents_files=
     c = d / ".tm" / "config.json"; cfg = {**DEF, "name": name or d.name}
     if c.exists(): cfg = {**cfg, **json.loads(c.read_text("utf-8")), **({"name": name} if name else {})}
     cfg.update(mode=mode, onboarding=(cfg.get("onboarding", False) if c.exists() else True), exclude=list(exclude) or cfg.get("exclude", []), precision=precision, progress=progress, docs=[x["path"] for x in docs])
+    if scopes is not None:
+        from trackmark.core import detect as _det
+        valid = {s["id"] for s in _det.SCOPE_CATALOG}; seen = []
+        for sid in scopes:
+            if sid in valid and sid not in seen: seen.append(sid)
+        cfg["scopes"] = seen
+    if commit_rules is not None:
+        from trackmark.core import commitrules as _cr
+        cfg["commit_rules"] = _cr.normalize_rules(commit_rules)
     c.write_text(json.dumps({k: cfg[k] for k in DEF}, indent=2) + "\n", "utf-8"); plan = d / cfg["plan"]
     try: register(d, cfg["name"])
     except OSError: pass  # an unwritable home must never fail an install
@@ -129,7 +138,7 @@ def install_project(d, name=None, goal="", prof=None, ignore=True, agents_files=
     ga = d / ".tm" / ".gitattributes"
     if not ga.exists(): ga.write_text("# keep Trailmark's own files LF so git never warns about CRLF conversion\n* text=auto eol=lf\n", "utf-8")
     if seed:
-        try: rep.append("plan seeded by script: " + seed_into(d, cfg, precision, progress, docs))
+        try: rep.append("plan seeded by script: " + seed_into(d, cfg, precision, progress, docs, scopes=cfg.get("scopes") or None))
         except SystemExit as ex_: rep.append(f"seeding skipped: {ex_}")
     if cfg["onboarding"]: onboard_block(d, mode, docs, cfg); rep.append(f"AGENTS.md: ONBOARDING block ({mode} project, {len(docs)} documents to ingest)")
     try: from trackmark.core import detect; (d / ".tm" / "SCAN.md").write_text(detect.scan_md(d, cfg.get("exclude", [])), "utf-8"); rep.append("SCAN.md: script-generated project inventory")
@@ -263,9 +272,16 @@ def onboard_block(d, mode, docs, cfg=None):
          "trust": "The user chose to TRUST document checkboxes: `ingest --trust-checkboxes` marks ticked items done (logged as UNVERIFIED). Verify the important ones afterwards.",
          "none": "Start every task OPEN regardless of what the documents claim; the user will verify progress later."}.get(pg, "")
     exl = f"\nExcluded by the user (Trailmark ignores these in its tree/map/scans; read them only if the user asks): {', '.join(f'`{x}`' for x in ex)}" if ex else ""
+    sc = cfg.get("scopes") or []
+    S = f"\nSelected work scopes: **{', '.join(sc)}** - starter phases/tasks for these areas are included; keep them aligned with the goal." if sc else ""
+    cr = cfg.get("commit_rules") or {}
+    crs = ""
+    if cr:
+        if cr.get("enabled") is False: crs = "\nCommit-message rules: disabled in config."
+        elif "modules" in cr: crs = "\nCommit-message rules enabled: " + (", ".join(cr.get("modules") or []) or "none (all module checks off)")
     common = f"""## ONBOARDING (one-time - remove with `{T} onboarding done` when finished)
 Mode: **{'EXISTING project' if mode == 'existing' else 'NEW project'}** · plan precision: **{pr}** · progress policy: **{pg}**. Do this before any feature work; the dashboard fills itself from what you write.
-Script-generated inventory (read first, do not re-crawl the repo): `.tm/SCAN.md` · dependency map: `.tm/MAP.json` (scripts rebuild it; add what static analysis misses in `.tm/map.overrides.json`, then `{T} map --force`){exl}
+Script-generated inventory (read first, do not re-crawl the repo): `.tm/SCAN.md` · dependency map: `.tm/MAP.json` (scripts rebuild it; add what static analysis misses in `.tm/map.overrides.json`, then `{T} map --force`){exl}{S}{crs}
 Documents to read (source of truth for goal, plan and status):
 {dl}
 

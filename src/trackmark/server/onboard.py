@@ -66,7 +66,13 @@ def do_goal(b):
 
 def do_interpret(b):
     d = chk(b["path"]); found = {x["path"]: x for x in detect.find_docs(d, b.get("exclude", []))}; docs = [found[p] for p in b.get("docs", []) if p in found]
-    it = detect.interpret(d, docs, b.get("precision", "standard")); it["phases"] = [{**p, "tasks": p["tasks"][:6], "more": max(0, len(p["tasks"]) - 6)} for p in it["phases"][:8]]; return it
+    sc = b.get("scopes") if isinstance(b.get("scopes"), list) else []
+    it = detect.interpret(d, docs, b.get("precision", "standard"), scopes=sc); it["phases"] = [{**p, "tasks": p["tasks"][:6], "more": max(0, len(p["tasks"]) - 6)} for p in it["phases"][:12]]; return it
+
+
+def do_options(b):
+    from trackmark.core import commitrules
+    return {"scopes": detect.scope_catalog(), "rule_modules": commitrules.RULE_MODULES}
 
 
 def do_install(b):
@@ -75,8 +81,11 @@ def do_install(b):
     if bf in found: docs = [found[bf]] + [x for x in docs if x["path"] != bf]
     prof = {k: str(b.get("profile", {}).get(k, "")) for k in tm.PKEYS}; prof["Name"] = b.get("name") or d.name
     ex = [str(x).strip().replace("\\", "/") for x in b.get("exclude", []) if str(x).strip() and ".." not in str(x).split("/")][:200]
+    sc = b.get("scopes") if isinstance(b.get("scopes"), list) else None
+    cr = b.get("commit_rules") if isinstance(b.get("commit_rules"), dict) else None
     rep = tm.install_project(d, b.get("name") or None, b.get("goal", ""), prof, bool(b.get("gitignore", True)), bool(b.get("agents_files", True)), "new" if b.get("mode") == "new" else "existing", docs,
-                             ex, b.get("precision", "standard") if b.get("precision") in ("outline", "standard", "fine") else "standard", b.get("progress", "evidence") if b.get("progress") in ("evidence", "trust", "none") else "evidence", bool(b.get("seed", False)), bf, hooks=bool(b.get("hooks", True)), target_date=str(b.get("target_date", "") or "").strip())
+                             ex, b.get("precision", "standard") if b.get("precision") in ("outline", "standard", "fine") else "standard", b.get("progress", "evidence") if b.get("progress") in ("evidence", "trust", "none") else "evidence", bool(b.get("seed", False)), bf, hooks=bool(b.get("hooks", True)), target_date=str(b.get("target_date", "") or "").strip(),
+                             scopes=sc, commit_rules=cr)
     return {"ok": True, "path": str(d), "report": rep, "cmd": "uv run .tm/tool/trailmark.py serve --open"}
 
 
@@ -118,7 +127,7 @@ async def index(r):
         extra={"__INIT_PATH__": _html.escape(init_p, quote=True)},
     )
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})
-API = {"browse": browse, "pick": pick, "create": do_create, "detect": do_detect, "top": do_top, "goal": do_goal, "interpret": do_interpret, "install": do_install, "launch": do_launch, "projects": lambda b: tm.projects()}
+API = {"browse": browse, "pick": pick, "create": do_create, "detect": do_detect, "top": do_top, "goal": do_goal, "options": do_options, "interpret": do_interpret, "install": do_install, "launch": do_launch, "projects": lambda b: tm.projects()}
 
 
 def serve(port, open_=True, initial_path=""):
