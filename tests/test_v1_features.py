@@ -231,3 +231,47 @@ def test_server_common_cache_headers_and_bounded_sse_queue(tmp_path):
     r_vendor = c.get("/vendor/xterm.css")
     assert r_asset.status_code == 200 and r_asset.headers.get("cache-control") == "no-cache"
     assert r_vendor.status_code == 200 and "max-age=86400" in r_vendor.headers.get("cache-control", "")
+
+
+def test_ticket_records_capture_context_timeline_and_resolution(tmp_path):
+    r = run(tmp_path, "init", ".", "--headless"); assert r.returncode == 0, r.stderr
+    r = run(tmp_path, "ticket", "add", "Login fails on staging", "--priority", "P1", "--scope", "auth/session",
+            "--rationale", "Blocks the release candidate", "--reporter", "qa@example.com",
+            "--description", "HTTP 500 after submitting credentials", "--repro", "POST /login then GET /home",
+            "--environment", "staging", "--app-version", "1.4.2", "--field", "browser=chrome", "--field", "tenant=acme")
+    assert r.returncode == 0 and "T-0001 added" in r.stdout, r.stderr
+    tf = tmp_path / ".tm" / "TICKETS.md"
+    assert "TICKET_META:BEGIN" in tf.read_text()
+    t = tm.get_tickets(tmp_path)[0]
+    assert t["title"] == "Login fails on staging" and t["scope"]["impact"] == "auth/session"
+    assert t["scope"]["environment"] == "staging" and t["scope"]["version"] == "1.4.2"
+    assert t["rationale"].startswith("Blocks") and t["description"].startswith("HTTP 500")
+    assert t["repro"].startswith("POST /login") and t["reporter"] == "qa@example.com"
+    assert t["extra"]["browser"] == "chrome" and t["extra"]["tenant"] == "acme"
+    assert [e["event"] for e in t["timeline"]] == ["opened"]
+
+    assert run(tmp_path, "ticket", "comment", "T-0001", "Reproduced in staging", "--agent", "reviewer").returncode == 0
+    u = run(tmp_path, "ticket", "update", "T-0001", "--scope", "auth + cookies", "--field", "severity=high", "--rationale", "Blocks release and signups", "--task", "P0.02")
+    assert u.returncode == 0, u.stderr
+    assert run(tmp_path, "ticket", "set", "T-0001", "wip", "--agent", "dev").returncode == 0
+    t = tm.get_tickets(tmp_path)[0]
+    assert t["comments"][0]["by"] == "reviewer" and t["comments"][0]["text"] == "Reproduced in staging"
+    assert t["scope"]["impact"] == "auth + cookies" and t["extra"]["severity"] == "high"
+    assert t["rationale"] == "Blocks release and signups" and t["task"] == "P0.02"
+    assert [e["event"] for e in t["timeline"]] == ["opened", "comment", "updated", "status"]
+    assert t["timeline"][-1]["detail"] == "open -> wip"
+
+    res = run(tmp_path, "ticket", "resolve", "T-0001", "--note", "Fixed cookie path in auth.py", "--root-cause", "Wrong cookie path",
+              "--fix", "Normalize the cookie path", "--verification", "pytest -q -> 5 passed", "--risk", "None", "--agent", "dev")
+    assert res.returncode == 0 and "resolved [" in res.stdout, res.stderr
+    t = tm.get_tickets(tmp_path)[0]
+    assert t["status"] == "resolved" and t["resolution"]["root_cause"] == "Wrong cookie path"
+    assert t["resolution"]["fix"] == "Normalize the cookie path" and "pytest -q -> 5 passed" in t["resolution"]["verification"]
+    assert "Root cause: Wrong cookie path" in t["resolution"]["report"] and "Verification: pytest -q -> 5 passed" in t["resolution"]["report"]
+    # Re-parsing the stored markdown preserves every rich field.
+    assert tm.parse_tickets(tf.read_text()) == tm.get_tickets(tmp_path)
+    shown = run(tmp_path, "ticket", "show", "T-0001"); assert shown.returncode == 0 and '"root_cause": "Wrong cookie path"' in shown.stdout
+
+    # Old table-only ticket files remain readable.
+    legacy = "# Tickets\n\n<!-- TICKETS:BEGIN -->\n| ID | Priority | Status | Title | SLA | Created | Target | Resolved | By | Task | Evidence |\n|---|---|---|---|---|---|---|---|---|---|---|\n| T-0042 | P2 | open | Legacy row | 72h | 2026-12-01 10:00 | 2026-12-04 10:00 |  | bot |  |  |\n<!-- TICKETS:END -->\n"
+    old = tm.parse_tickets(legacy); assert old[0]["id"] == "T-0042" and old[0]["scope"] == {"components": [], "files": [], "environment": "", "version": "", "impact": ""} and old[0]["resolution"] is None

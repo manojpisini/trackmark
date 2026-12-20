@@ -553,7 +553,26 @@ async def api_ticket_add(r):
     async def go(b, root, cfg):
         title = str(b.get("title", "")).strip()
         if not title: raise ValueError("ticket title required")
-        tm.add_ticket(root, title, b.get("priority", "P2"), b.get("sla"), b.get("agent", "user"), b.get("task", ""), b.get("category", "bug"))
+        known = {"title", "priority", "sla", "agent", "task", "category"}
+        ctx = {k: v for k, v in b.items() if k not in known}
+        tm.add_ticket(root, title, b.get("priority", "P2"), b.get("sla"), b.get("agent", "user"), b.get("task", ""), b.get("category", "bug"), **ctx)
+    return await guarded(r, go)
+
+
+async def api_ticket_update(r):
+    async def go(b, root, cfg):
+        tid = str(b.get("id", "")).strip()
+        if not tid: raise ValueError("ticket id required")
+        data = {k: v for k, v in b.items() if k not in ("id", "agent")}
+        tm.update_ticket(root, tid, agent=b.get("agent", "user"), **data)
+    return await guarded(r, go)
+
+
+async def api_ticket_comment(r):
+    async def go(b, root, cfg):
+        tid = str(b.get("id", "")).strip(); text = str(b.get("text", b.get("note", ""))).strip()
+        if not tid or not text: raise ValueError("ticket id and comment text required")
+        tm.add_ticket_comment(root, tid, text, b.get("agent", "user"))
     return await guarded(r, go)
 
 
@@ -562,7 +581,8 @@ async def api_ticket_resolve(r):
         tid = str(b.get("id", "")).strip()
         note = str(b.get("note", "")).strip()
         if not note: raise ValueError("resolution evidence note required")
-        tm.resolve_ticket(root, tid, note, b.get("task", ""), b.get("agent", "user"))
+        pass_keys = ("root_cause", "fix", "verification", "risk", "report")
+        tm.resolve_ticket(root, tid, note, b.get("task", ""), b.get("agent", "user"), **{k: b.get(k, "") for k in pass_keys})
     return await guarded(r, go)
 
 
@@ -750,7 +770,7 @@ app = Starlette(
             Route("/api/run", api_run, methods=["POST"]), Route("/api/run_stop", api_run_stop, methods=["POST"]), Route("/api/runs", api_runs),
             Route("/api/profile", api_profile, methods=["PUT"]), Route("/api/brief", api_brief, methods=["PUT"]), Route("/api/milestone", api_milestone, methods=["POST"]), Route("/api/schedule/adjust", api_schedule_adjust, methods=["POST"]),
             Route("/api/task", api_task, methods=["POST"]), Route("/api/phase", api_phase, methods=["POST"]), Route("/api/task_state", api_task_state, methods=["POST"]),
-            Route("/api/tickets", api_tickets), Route("/api/ticket", api_ticket_add, methods=["POST"]), Route("/api/ticket/resolve", api_ticket_resolve, methods=["POST"]), Route("/api/ticket/state", api_ticket_state, methods=["POST"]),
+            Route("/api/tickets", api_tickets), Route("/api/ticket", api_ticket_add, methods=["POST"]), Route("/api/ticket/update", api_ticket_update, methods=["POST"]), Route("/api/ticket/comment", api_ticket_comment, methods=["POST"]), Route("/api/ticket/resolve", api_ticket_resolve, methods=["POST"]), Route("/api/ticket/state", api_ticket_state, methods=["POST"]),
             Route("/events", events), Mount("/assets", CachedStaticFiles(directory=HERE / "assets", cache_control="no-cache"), name="assets"), Mount("/vendor", CachedStaticFiles(directory=HERE / "vendor", cache_control="public, max-age=86400"), name="vendor"), WebSocketRoute("/ws/term", term),
             Route("/p/{project_name:path}", index), Route("/{project_name:path}", index)],
     middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]"])], lifespan=life)
