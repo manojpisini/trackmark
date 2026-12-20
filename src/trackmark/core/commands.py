@@ -56,14 +56,14 @@ def cmd_ingest(root, cfg, a):
                 if norm(tk["text"]) in known: continue
                 md, tid = md_add_task(md, p["id"], tk["text"] + " (src: import)"); known.add(norm(tk["text"])); made["tasks"] += 1
                 if tk["done"] and a.trust_checkboxes:
-                    md = set_box(md, tid, "x"); md, _ = append_log(root, md, "trailmark-ingest", f"{tid} [done]", "ticked in IMPLEMENTATION_PLAN.md (UNVERIFIED: --trust-checkboxes)", "warn"); made["trusted"] += 1
+                    md = set_box(md, tid, "x"); md, _ = append_log(root, md, "trackmark-ingest", f"{tid} [done]", "ticked in IMPLEMENTATION_PLAN.md (UNVERIFIED: --trust-checkboxes)", "warn"); made["trusted"] += 1
     if (t := filled("RELEASE_PLAN.md")):
         for ln in t.splitlines():
             c = [x.strip() for x in ln.strip().strip("|").split("|")]
             if len(c) >= 3 and re.fullmatch(r"\d{4}-\d\d-\d\d", c[1]) and c[0] not in {x["name"] for x in schedule(md, parse(md)[0])}:
                 try: md = md_add_milestone(md, c[0], c[1], c[2].replace(" ", ""), c[3] if len(c) > 3 else ""); made["releases"] += 1
                 except SystemExit as e: skipped.append(f"release {c[0]}: {e}")
-    md, _ = append_log(root, md, "trailmark-ingest", "plan [note]", f"ingested templates: {made['phases']} phases, {made['tasks']} tasks, {made['releases']} releases" + (f"; skipped: {', '.join(skipped)}" if skipped else ""), "info")
+    md, _ = append_log(root, md, "trackmark-ingest", "plan [note]", f"ingested templates: {made['phases']} phases, {made['tasks']} tasks, {made['releases']} releases" + (f"; skipped: {', '.join(skipped)}" if skipped else ""), "info")
     wr(f, md); sync(root, cfg); print(json.dumps(made) + ("  skipped: " + "; ".join(skipped) if skipped else ""))
 
 
@@ -125,7 +125,7 @@ def cmd_doctor(root, cfg):
         try: a0, a1 = sync(root, cfg, write=False); chk(a0 == a1, "progress table in sync", f"{T} sync")
         except SystemExit: pass
         chk(not setup_needs(root, md)["brief"], "project brief written", "dashboard -> Plan tab, or edit the BRIEF block")
-    chk((root / ".tm" / "version.json").exists(), f"tooling version stamp (v{VERSION})", "run `upgrade` from a newer Trailmark checkout (or `init .`)")
+    chk((root / ".tm" / "version.json").exists(), f"tooling version stamp (v{VERSION})", "run `upgrade` from a newer TrackMark checkout (or `init .`)")
     chk((root / "AGENTS.md").exists(), "AGENTS.md present", f"{T} init .")
     chk(not setup_needs(root, plan.read_text("utf-8") if plan.exists() else "")["profile"], "project profile filled (Language, Build, Test)", f"dashboard -> Setup, or {T} profile Language=Go Build='go build ./...' Test='go test ./...'")
     if cfg.get("onboarding"):
@@ -387,7 +387,7 @@ def ensure_tickets_file(root):
     if not f.exists():
         f.parent.mkdir(parents=True, exist_ok=True)
         init_content = (
-            "# Trailmark Tickets & SLA Register\n\n"
+            "# TrackMark Tickets & SLA Register\n\n"
             "<!-- TICKETS:BEGIN -->\n"
             "| ID | Priority | Status | Title | SLA | Created | Target | Resolved | By | Task | Evidence |\n"
             "|---|---|---|---|---|---|---|---|---|---|---|\n"

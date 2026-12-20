@@ -306,7 +306,7 @@ async def api_project_select(r):
     b = await r.json()
     req_path = Path(b.get("path", "")).resolve()
     cfg_file = req_path / ".tm" / "config.json"
-    if not cfg_file.exists(): return JSONResponse({"error": f"not a trailmark project: {req_path}"}, 400)
+    if not cfg_file.exists(): return JSONResponse({"error": f"not a trackmark project: {req_path}"}, 400)
     c = {**tm.DEF, **json.loads(cfg_file.read_text("utf-8"))}
     asyncio.create_task(bg_map(False, req_path, c))
     await push("state", await asyncio.to_thread(tm.state, req_path, c), project_root=req_path)
@@ -322,7 +322,7 @@ async def api_register(r):
     if not path_str: return JSONResponse({"error": "missing path"}, 400)
     p = Path(path_str).resolve()
     cfg_f = p / ".tm" / "config.json"
-    if not cfg_f.exists(): return JSONResponse({"error": f"not a trailmark project: {p}"}, 400)
+    if not cfg_f.exists(): return JSONResponse({"error": f"not a trackmark project: {p}"}, 400)
     try:
         tm.register(p, name or p.name)
         await push("projects", await asyncio.to_thread(get_projects_summary))
@@ -344,11 +344,11 @@ async def api_project_delete(r):
         return JSONResponse({"error": "Confirmation input does not match project name slug"}, 400)
     tm_dir = req_path / ".tm"
     if not tm_dir.exists():
-        return JSONResponse({"error": f"No .trailmark folder found at {req_path}"}, 400)
+        return JSONResponse({"error": f"No .tm folder found at {req_path}"}, 400)
     try:
         shutil.rmtree(tm_dir)
     except Exception as ex:
-        return JSONResponse({"error": f"Failed to delete .trailmark: {ex}"}, 500)
+        return JSONResponse({"error": f"Failed to delete .tm: {ex}"}, 500)
     await asyncio.to_thread(tm.unregister_project, req_path)
     global ROOT, CFG
     if ROOT and ROOT.resolve() == req_path.resolve():
@@ -747,7 +747,7 @@ async def events(r):
 # ---------------------------------------------------------------- terminal (loopback only, token + same-origin, capped, idle timeout)
 async def term_win(ws, root=None, cfg=None):
     try: from winpty import PtyProcess
-    except ImportError: await ws.send_text("pywinpty missing - run through: uv run .tm/tool/trailmark.py serve\r\n"); return await ws.close()
+    except ImportError: await ws.send_text("pywinpty missing - run through: uv run trackmark serve\r\n"); return await ws.close()
     p_root = root or ROOT
     p = PtyProcess.spawn(os.environ.get("COMSPEC", "cmd.exe"), cwd=str(p_root), dimensions=(24, 80))
     async def pump():

@@ -86,7 +86,7 @@ def do_install(b):
     rep = tm.install_project(d, b.get("name") or None, b.get("goal", ""), prof, bool(b.get("gitignore", True)), bool(b.get("agents_files", True)), "new" if b.get("mode") == "new" else "existing", docs,
                              ex, b.get("precision", "standard") if b.get("precision") in ("outline", "standard", "fine") else "standard", b.get("progress", "evidence") if b.get("progress") in ("evidence", "trust", "none") else "evidence", bool(b.get("seed", False)), bf, hooks=bool(b.get("hooks", True)), target_date=str(b.get("target_date", "") or "").strip(),
                              scopes=sc, commit_rules=cr)
-    return {"ok": True, "path": str(d), "report": rep, "cmd": "uv run .tm/tool/trailmark.py serve --open"}
+    return {"ok": True, "path": str(d), "report": rep, "cmd": "uv run trackmark serve --open"}
 
 
 def do_launch(b):

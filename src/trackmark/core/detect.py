@@ -217,7 +217,7 @@ def scan_md(p, exclude=()):
     """Compact, script-generated inventory so agents never crawl the repo: stack, layout, entry points, tests, TODO markers, git history, docs."""
     import datetime
     from trackmark import langs
-    p = Path(p).resolve(); info = detect(p, exclude); L = [f"# Project scan - {p.name}", f"_generated {datetime.datetime.now():%Y-%m-%d %H:%M} by Trailmark; do not edit. Refresh: `trackmark scan`_", ""]
+    p = Path(p).resolve(); info = detect(p, exclude); L = [f"# Project scan - {p.name}", f"_generated {datetime.datetime.now():%Y-%m-%d %H:%M} by TrackMark; do not edit. Refresh: `trackmark scan`_", ""]
     L += ["## Stack", *(f"- {s['lang']} {s['wanted'] or ''} (from {s['src']}; installed: {s['installed'] or 'not found'})" for s in info["stacks"]), f"- files by language: " + ", ".join(f"{k} {v}" for k, v in info["langs"]), ""]
     try:
         dev = detect_dev(p, exclude)
