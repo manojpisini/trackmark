@@ -499,3 +499,13 @@ def test_resources_endpoint_and_footer_dock_assets(tmp_path):
     css = (Path(__file__).resolve().parent.parent / "src/trackmark/web/assets/dashboard.css").read_text("utf-8", errors="replace")
     assert 'id="dock-clock"' in js and 'id="dock-date"' in js and 'id="dock-tok"' in js and 'id="dock-res"' in js and '/api/resources' in js
     assert ".dock{" in css and "dock-b" in css
+
+
+def test_bottom_panel_and_files_toggle_assets():
+    root = Path(__file__).resolve().parent.parent
+    html = (root / "src/trackmark/web/dashboard.html").read_text("utf-8", errors="replace")
+    js = (root / "src/trackmark/web/assets/dashboard.js").read_text("utf-8", errors="replace")
+    css = (root / "src/trackmark/web/assets/dashboard.css").read_text("utf-8", errors="replace")
+    assert 'id="bpanel"' in html and 'id="bp-logs"' in html and 'id="bp-files"' in html and 'id="term"' in html
+    assert "#bpanel{" in css and ".bp-pane.on{" in css and ".dock-panels{" in css
+    assert 'data-act="dock-calendar"' in js and 'files-view' in js and '"treemap","Treemap"' in js and '"tree","File tree"' in js

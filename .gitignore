@@ -15,6 +15,6 @@ mock_project/
 /AGENTS.md
 backups/
 assets/Original/
-CLAUDE.md
-GEMINI.md
+/CLAUDE.md
+/GEMINI.md
 .agents/
